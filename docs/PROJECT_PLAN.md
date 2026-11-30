@@ -243,7 +243,7 @@ Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10, completed in seq
 | Phase | Name | Status | Completion checkpoint |
 |---|---|---|---|
 | 1 | Project Foundation | Done (2026-12-01) | Local app, frontend/backend connection, and DB verified |
-| 2 | Basic AI Chatbot | Not started | Chat and persisted history work |
+| 2 | Basic AI Chatbot | In progress | Chat and persisted history work |
 | 3 | Central AI Agent and Tool System | Not started | Agent can safely select and execute tools |
 | 4 | Shopify Integration | Not started | Real store product data retrieved accurately |
 | 5 | Knowledge Base and RAG | Not started | Project documents retrieved and used with sources |
