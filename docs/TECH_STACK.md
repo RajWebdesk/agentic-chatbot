@@ -20,6 +20,7 @@ What we use and why. Versions are the ones installed during Phase 1 (2026-12-01)
 | Migrations | Alembic | 1.20 | Tracks and applies table changes in order |
 | Python | Python | 3.12 | Best library support for AI tools (D-006) |
 | Python environment | uv | 0.12 | Fast installs, locked versions (D-014) |
+| AI provider library | openai (Python) | 3.60 | Official OpenAI client. Used only inside `app/ai/openai_service.py` (D-029) |
 | Backend tests | pytest, httpx | 9.2 | Automatic tests |
 | Local services | Docker Desktop + Compose | 29.x | Repeatable local database (D-002) |
 | Version control | Git | 2.53 | History and safe changes |
@@ -28,7 +29,7 @@ What we use and why. Versions are the ones installed during Phase 1 (2026-12-01)
 
 | Area | Technology | Phase | Purpose |
 |---|---|---|---|
-| AI model access | OpenAI API | 2 | Chat and embeddings (models to be chosen, D-010) |
+| AI model access | OpenAI API (library installed; key and model not chosen yet) | 2 | Chat and embeddings (models to be chosen, D-010) |
 | Agent workflow | LangGraph | 3 | Tool loop, routing, state, error handling |
 | Commerce | Shopify API | 4 | First store integration |
 | Documents | PDF and DOCX text extraction libraries (to be chosen) | 5 | Knowledge base |

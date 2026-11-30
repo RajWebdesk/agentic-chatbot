@@ -65,11 +65,14 @@ npm run dev
 
 Then open <http://localhost:3000>. The page should show **Backend: OK** and **Database: OK**.
 
+Open <http://localhost:3000/chat> to try the chat. Until you configure a real AI key it answers with a clearly labelled fake AI (`[fake AI] ...`).
+
 Useful addresses:
 
 | Address | What it is |
 |---|---|
-| <http://localhost:3000> | Frontend |
+| <http://localhost:3000> | Frontend (status page) |
+| <http://localhost:3000/chat> | Chat page |
 | <http://localhost:8000/health> | Backend alive check |
 | <http://localhost:8000/health/db> | Database and pgvector check |
 | <http://localhost:8000/docs> | Automatic API documentation (FastAPI) |

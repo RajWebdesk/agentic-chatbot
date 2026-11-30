@@ -41,14 +41,14 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 **Goal:** A working chatbot before introducing commerce tools and complex agent workflows.
 
 - [ ] 2.1 Configure the AI provider and model
-- [ ] 2.2 Securely configure the API key
-- [ ] 2.3 Create a reusable AI service
-- [ ] 2.4 Implement a chat API endpoint
-- [ ] 2.5 Build the basic chat interface
-- [ ] 2.6 Store user and assistant messages in the database
-- [ ] 2.7 Retrieve conversation history
-- [ ] 2.8 Pass appropriate conversation context to the AI
-- [ ] 2.9 Add loading, error and retry handling
+- [x] 2.2 Securely configure the API key
+- [x] 2.3 Create a reusable AI service
+- [x] 2.4 Implement a chat API endpoint
+- [x] 2.5 Build the basic chat interface
+- [x] 2.6 Store user and assistant messages in the database
+- [x] 2.7 Retrieve conversation history
+- [x] 2.8 Pass appropriate conversation context to the AI
+- [x] 2.9 Add loading, error and retry handling
 - [ ] 2.10 Test chat, history and error cases
 
 **Deliverables:** Chat UI, chat API, AI service, stored conversations/messages, basic error handling.

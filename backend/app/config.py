@@ -9,7 +9,9 @@ Two files are read (the second one wins if a value appears in both):
 """
 
 from pathlib import Path
+from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -31,6 +33,20 @@ class Settings(BaseSettings):
     postgres_db: str = "chatbot"
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5432
+
+    # AI. "fake" gives canned replies (no network, no cost) and is the default.
+    # "openai" calls the real OpenAI API and needs a key and a model name.
+    ai_provider: Literal["fake", "openai"] = "fake"
+    # SecretStr hides the value if the settings are ever printed or logged.
+    openai_api_key: SecretStr | None = None
+    openai_model: str | None = None  # no default: the model is chosen with the project owner (D-010)
+    ai_timeout_seconds: float = 30.0
+    ai_max_output_tokens: int = 500
+
+    # Chat limits. They cap cost and abuse: a long message or a huge history means a
+    # bigger (more expensive) AI request.
+    max_message_chars: int = 2000  # NOTE: also used when the request schema is defined
+    chat_history_limit: int = 20  # most recent messages sent to the AI as context
 
     model_config = SettingsConfigDict(
         env_file=(ROOT_DIR / ".env", BACKEND_DIR / ".env"),

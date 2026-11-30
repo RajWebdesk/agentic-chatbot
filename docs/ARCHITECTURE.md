@@ -28,12 +28,23 @@ One central AI platform serves many businesses ("projects"). Each project has it
 | Part | Location | State |
 |---|---|---|
 | Frontend skeleton with a status page | `frontend/` | Built |
+| Chat page (`/chat`) | `frontend/src/app/chat/` | Built (Phase 2); talks to the chat API, remembers the conversation id in the browser |
 | Backend with `/health`, `/health/db`, `/dev/db-test` | `backend/app/` | Built |
 | Settings loader (reads `.env`) | `backend/app/config.py` | Built |
 | Database connection (SQLAlchemy) | `backend/app/db.py` | Built |
 | Table models (only a temporary test table) | `backend/app/models.py` | Built |
-| Migrations (Alembic) | `backend/migrations/` | Built; `0001` enables pgvector and creates `connection_test` |
+| Migrations (Alembic) | `backend/migrations/` | Built; `0001` enables pgvector and creates `connection_test`; `0002` adds `projects`, `conversations`, `messages` and the Default project |
+| AI service (interface, fake, OpenAI) | `backend/app/ai/` | Built (Phase 2); not yet used by an endpoint |
 | Local database in Docker | `docker-compose.yml` | Built |
+
+### Chat API (Phase 2, built)
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/chat` | Send a message (new or existing conversation). Saves the message and the AI reply together, only if the AI answered |
+| `GET /api/conversations/{id}/messages` | The whole conversation, oldest first |
+
+Flow of `POST /api/chat`: validate the request, read recent history for the current project, release the database connection, call the AI, then save both messages in one transaction. If the AI fails nothing is saved and the user gets a generic error (504 timeout, 503 otherwise). Interactive docs: <http://localhost:8000/docs>.
 
 ### Request flow today
 

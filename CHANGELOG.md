@@ -2,6 +2,20 @@
 
 Important changes to the project, newest first. Format loosely follows "Keep a Changelog".
 
+## [Unreleased] - Phase 2: Basic AI Chatbot (in progress)
+
+### Added
+- AI service layer in `backend/app/ai/`: interface, fake AI (default), OpenAI service, factory, error types, temporary basic prompt.
+- AI settings (`AI_PROVIDER`, `OPENAI_API_KEY`, `OPENAI_MODEL`, timeout, max output tokens); the key is a hidden secret value.
+- Tests for the AI layer using a fake AI and a fake network.
+- Migration `0002`: `projects`, `conversations` and `messages` tables, a built-in Default project, and database rules that stop a message from belonging to a different project than its conversation.
+- Database tests for the chat tables and isolation rules.
+- Chat API: `POST /api/chat` and `GET /api/conversations/{id}/messages`, with message length and history limits, safe AI error answers, and project-scoped queries (62 backend tests in total).
+- Chat page at `/chat` (message list, input, loading and error states, Retry and Edit for unsent messages, conversation restored after reload, responsive layout), and a link to it from the home page.
+
+### Changed
+- CORS now allows `POST` (and the `Content-Type` header) from the frontend origin.
+
 ## [Phase 1 complete] - 2026-12-01 - Project Foundation
 
 ### Added

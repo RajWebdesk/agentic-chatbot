@@ -1,0 +1,216 @@
+.chat {
+  --accent: #1d4ed8;
+  --accent-text: #ffffff;
+  --bubble-bg: #f1f5f9;
+  --border: #d4d4d8;
+  --muted: #52525b;
+  --danger: #b91c1c;
+  --danger-bg: #fef2f2;
+
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .chat {
+    --accent: #3b82f6;
+    --accent-text: #0a0a0a;
+    --bubble-bg: #1f2937;
+    --border: #3f3f46;
+    --muted: #a1a1aa;
+    --danger: #fca5a5;
+    --danger-bg: #2a1215;
+  }
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 0 0.5rem;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.link {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.notice {
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+
+.messages {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  overflow-y: auto;
+  padding: 0.5rem 0;
+}
+
+.bubble {
+  max-width: 85%;
+  padding: 0.6rem 0.85rem;
+  border-radius: 14px;
+  white-space: pre-wrap; /* keeps the line breaks the user typed */
+  overflow-wrap: anywhere; /* long words and links never break the layout */
+}
+
+.user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: var(--accent-text);
+  border-bottom-right-radius: 4px;
+}
+
+.assistant {
+  align-self: flex-start;
+  background: var(--bubble-bg);
+  border-bottom-left-radius: 4px;
+}
+
+.sending {
+  opacity: 0.7;
+}
+
+.failed {
+  outline: 2px solid var(--danger);
+  outline-offset: 2px;
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.errorBox {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.85rem;
+  color: var(--danger);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+}
+
+.errorActions {
+  display: flex;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.errorBox p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.composer {
+  padding: 0.5rem 0 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.input {
+  display: block;
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  font: inherit;
+  font-size: 1rem; /* 16px stops phones from zooming in on focus */
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  resize: none;
+}
+
+.composerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.counter,
+.counterWarn {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.counterWarn {
+  color: var(--danger);
+}
+
+.primaryButton,
+.secondaryButton {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-size: 0.95rem;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.primaryButton {
+  color: var(--accent-text);
+  background: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+.secondaryButton {
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border);
+}
+
+.primaryButton:disabled,
+.secondaryButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.input:focus-visible,
+.primaryButton:focus-visible,
+.secondaryButton:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Text for screen readers only */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .bubble {
+    max-width: 92%;
+  }
+
+  .errorBox {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
