@@ -66,6 +66,7 @@ def chat(
     db.rollback()  # ends the read-only transaction so no connection is held during the AI call
 
     reply_text = ai.generate_reply([*history, ChatMessage(role="user", content=body.message)])
+    reply_text = reply_text.replace("\x00", "")  # PostgreSQL cannot store NUL characters
 
     if conversation_id is None:
         conversation = Conversation(project_id=project_id)

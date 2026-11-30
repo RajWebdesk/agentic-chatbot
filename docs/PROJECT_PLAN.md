@@ -40,7 +40,7 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 ### Phase 2 - Basic AI Chatbot
 **Goal:** A working chatbot before introducing commerce tools and complex agent workflows.
 
-- [ ] 2.1 Configure the AI provider and model
+- [ ] 2.1 Configure the AI provider and model — **DEFERRED** (2026-12-01): no OpenAI key yet. The provider code, settings and key handling are built and tested with a fake network; only choosing the model and a real call remain. Must be done before Phase 3 task 3.5 (see D-035)
 - [x] 2.2 Securely configure the API key
 - [x] 2.3 Create a reusable AI service
 - [x] 2.4 Implement a chat API endpoint
@@ -49,7 +49,7 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 - [x] 2.7 Retrieve conversation history
 - [x] 2.8 Pass appropriate conversation context to the AI
 - [x] 2.9 Add loading, error and retry handling
-- [ ] 2.10 Test chat, history and error cases
+- [x] 2.10 Test chat, history and error cases
 
 **Deliverables:** Chat UI, chat API, AI service, stored conversations/messages, basic error handling.
 **Completion criteria:** A user can chat with the AI, leave and reopen a conversation, and continue with prior context.
@@ -243,7 +243,7 @@ Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10, completed in seq
 | Phase | Name | Status | Completion checkpoint |
 |---|---|---|---|
 | 1 | Project Foundation | Done (2026-12-01) | Local app, frontend/backend connection, and DB verified |
-| 2 | Basic AI Chatbot | In progress | Chat and persisted history work |
+| 2 | Basic AI Chatbot | Done (2026-12-01), task 2.1 deferred | Chat and persisted history work (verified with the fake AI) |
 | 3 | Central AI Agent and Tool System | Not started | Agent can safely select and execute tools |
 | 4 | Shopify Integration | Not started | Real store product data retrieved accurately |
 | 5 | Knowledge Base and RAG | Not started | Project documents retrieved and used with sources |

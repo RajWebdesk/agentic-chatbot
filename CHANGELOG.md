@@ -2,7 +2,7 @@
 
 Important changes to the project, newest first. Format loosely follows "Keep a Changelog".
 
-## [Unreleased] - Phase 2: Basic AI Chatbot (in progress)
+## [Phase 2 complete] - 2026-12-01 - Basic AI Chatbot (real OpenAI key and model deferred, D-035)
 
 ### Added
 - AI service layer in `backend/app/ai/`: interface, fake AI (default), OpenAI service, factory, error types, temporary basic prompt.
@@ -10,8 +10,11 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 - Tests for the AI layer using a fake AI and a fake network.
 - Migration `0002`: `projects`, `conversations` and `messages` tables, a built-in Default project, and database rules that stop a message from belonging to a different project than its conversation.
 - Database tests for the chat tables and isolation rules.
-- Chat API: `POST /api/chat` and `GET /api/conversations/{id}/messages`, with message length and history limits, safe AI error answers, and project-scoped queries (62 backend tests in total).
+- Chat API: `POST /api/chat` and `GET /api/conversations/{id}/messages`, with message length and history limits, safe AI error answers, and project-scoped queries (66 backend tests in total, including edge cases: Unicode, line breaks, HTML kept as text, instruction-style messages, NUL characters).
 - Chat page at `/chat` (message list, input, loading and error states, Retry and Edit for unsent messages, conversation restored after reload, responsive layout), and a link to it from the home page.
+
+### Fixed
+- A message containing the NUL character no longer causes a server error after an AI call; it is refused with a 422 first.
 
 ### Changed
 - CORS now allows `POST` (and the `Content-Type` header) from the frontend origin.

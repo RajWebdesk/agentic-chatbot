@@ -32,4 +32,4 @@ See [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md) for full setup. In sh
 
 ## Status
 
-Phase 1 (Project Foundation): done. Phase 2 (Basic AI Chatbot): in progress. See the progress tracker in `docs/PROJECT_PLAN.md`.
+Phase 1 (Project Foundation): done. Phase 2 (Basic AI Chatbot): done (real OpenAI key setup deferred). Next: Phase 3 (Agent and Tool System). See the progress tracker in `docs/PROJECT_PLAN.md`.
