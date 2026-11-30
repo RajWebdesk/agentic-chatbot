@@ -1,0 +1,131 @@
+# Development Guide
+
+How to set up and run the project on your own computer (Windows, PowerShell).
+
+## 1. What you need installed
+
+| Tool | Version | Check with |
+|---|---|---|
+| Git | any recent | `git --version` |
+| Node.js | 20.9 or newer (24 used) | `node -v` |
+| Python | **3.12** (pinned for the backend) | `py -0p` |
+| uv | any recent | `uv --version` |
+| Docker Desktop | any recent, must be **running** | `docker info` |
+
+## 2. First-time setup
+
+Run these from the project root (the folder containing `docker-compose.yml`).
+
+**Step 1. Create your private settings file**
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Open `.env` and replace `change-me-locally` with a password of your choice. This file is ignored by Git. Never commit it, and never paste its contents into chat.
+
+**Step 2. Start the database** (PostgreSQL with pgvector, in Docker)
+
+```powershell
+docker compose up -d
+```
+
+The first run downloads the image (about 650 MB on disk). Check it is healthy with `docker ps`.
+
+**Step 3. Install backend libraries and create the tables**
+
+```powershell
+cd backend
+uv sync
+uv run python -m alembic upgrade head
+```
+
+**Step 4. Install frontend libraries**
+
+```powershell
+cd ..\frontend
+npm install
+```
+
+## 3. Running the app
+
+Use two terminals.
+
+**Terminal 1: backend** (from `backend/`)
+
+```powershell
+uv run uvicorn app.main:app --reload --port 8000
+```
+
+**Terminal 2: frontend** (from `frontend/`)
+
+```powershell
+npm run dev
+```
+
+Then open <http://localhost:3000>. The page should show **Backend: OK** and **Database: OK**.
+
+Useful addresses:
+
+| Address | What it is |
+|---|---|
+| <http://localhost:3000> | Frontend |
+| <http://localhost:8000/health> | Backend alive check |
+| <http://localhost:8000/health/db> | Database and pgvector check |
+| <http://localhost:8000/docs> | Automatic API documentation (FastAPI) |
+
+## 4. Tests and checks
+
+```powershell
+# Backend (from backend/). Needs the database running.
+uv run python -m pytest
+
+# Frontend (from frontend/)
+npm run lint
+npx tsc --noEmit
+```
+
+## 5. Stopping
+
+- Stop a server: press `Ctrl+C` in its terminal.
+- Stop the database but keep data: `docker compose down`
+- Delete the database and all its data: `docker compose down -v` (cannot be undone)
+
+## 6. Changing the database (migrations)
+
+Tables are changed through **Alembic migrations**, never by editing the database by hand.
+
+1. Edit or add a model in `backend/app/models.py`.
+2. From `backend/`: `uv run python -m alembic revision --autogenerate -m "describe the change"`
+3. Open the new file in `backend/migrations/versions/` and read it. Fix anything wrong. Extensions need manual lines.
+4. Apply it: `uv run python -m alembic upgrade head`
+
+We call Alembic through `python -m` because the plain `alembic` launcher can be blocked by Windows Application Control (see D-009 in `DECISIONS.md`).
+
+## 7. Settings and secrets
+
+| File | Purpose | In Git? |
+|---|---|---|
+| `.env` | Database user, password, name (shared by Docker and the backend) | No |
+| `.env.example` | Template for `.env` | Yes |
+| `backend/.env` | Optional backend-only overrides | No |
+| `backend/.env.example` | Template | Yes |
+| `frontend/.env.local` | Optional frontend overrides | No |
+| `frontend/.env.example` | Template | Yes |
+
+Rules: secrets (passwords, API keys, tokens) live only in ignored `.env` files. Anything starting with `NEXT_PUBLIC_` is visible in the browser, so never put a secret in one.
+
+## 8. Troubleshooting
+
+| Problem | Likely cause and fix |
+|---|---|
+| `failed to connect to the docker API` | Docker Desktop is not running. Start it and wait |
+| Backend fails with "postgres_password Field required" | `.env` is missing in the project root. Do Step 1 |
+| Page shows "Could not reach the backend" | Backend not running, or not on port 8000 |
+| Page shows Database "HTTP 503" | Database container stopped. Run `docker compose up -d` |
+| "An Application Control policy has blocked this file" | Windows is blocking a compiled file. Allow it in Windows Security, or ask whoever manages the PC |
+| Port 5432, 8000 or 3000 already in use | Another program uses it. Stop that program |
+
+## 9. Workflow for every task
+
+Plan, design, implement a small part, test, review, document, commit, checkpoint (see `PROJECT_PLAN.md`, section 5). Record decisions in `DECISIONS.md`, tick tasks in `PROJECT_PLAN.md`, and add notable changes to `CHANGELOG.md`.

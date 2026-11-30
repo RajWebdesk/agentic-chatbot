@@ -1,0 +1,27 @@
+# Local development database: PostgreSQL with the pgvector extension.
+# Start:  docker compose up -d
+# Stop:   docker compose down        (data is kept)
+# Reset:  docker compose down -v     (DELETES all local database data)
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: agentic-chatbot-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-chatbot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the .env file}
+      POSTGRES_DB: ${POSTGRES_DB:-chatbot}
+    ports:
+      # Bound to 127.0.0.1 so only this computer can reach the database.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-chatbot} -d ${POSTGRES_DB:-chatbot}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
