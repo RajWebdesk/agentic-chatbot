@@ -5,6 +5,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.165.0",
+    "langgraph>=1.2.25",
     "openai>=3.60.0",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",

@@ -7,14 +7,19 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.agent.loop import run_agent
+from app.agent.prompts import build_system_prompt
 from app.ai.base import AIService
 from app.ai.factory import get_ai_service
 from app.ai.types import ChatMessage
 from app.config import settings
 from app.db import get_db
 from app.deps import get_current_project_id
-from app.models import Conversation, Message
+from app.models import Conversation, Message, ToolCall
 from app.schemas import ChatRequest, ChatResponse, ConversationMessages, MessageOut
+from app.tools.context import ToolContext
+from app.tools.default_registry import default_registry
+from app.tools.executor import clean_for_storage
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +50,10 @@ def chat(
 
     Order of work (it matters):
       1. Read recent history (only from this project).
-      2. Release the database connection, then call the AI (which can be slow).
-      3. Only if the AI answered, save the user message and the reply together.
+      2. Release the database connection, then run the agent: it calls the AI, which may
+         ask for tools (product search, policies...), run for THIS project only.
+      3. Only if the agent produced an answer, save the user message, the reply and the
+         record of every tool used, together.
     A failed AI call therefore saves nothing, so the user can safely retry.
     """
     conversation_id = body.conversation_id
@@ -65,8 +72,17 @@ def chat(
 
     db.rollback()  # ends the read-only transaction so no connection is held during the AI call
 
-    reply_text = ai.generate_reply([*history, ChatMessage(role="user", content=body.message)])
-    reply_text = reply_text.replace("\x00", "")  # PostgreSQL cannot store NUL characters
+    # The tool context is built here, by the backend, from the resolved project. The AI
+    # can neither see nor change it, so its tools can only reach this project's data.
+    agent = run_agent(
+        ai,
+        default_registry,
+        ToolContext.for_project(project_id),
+        history,
+        body.message,
+        system_prompt=build_system_prompt(),
+    )
+    reply_text = agent.text.replace("\x00", "")  # PostgreSQL cannot store NUL characters
 
     if conversation_id is None:
         conversation = Conversation(project_id=project_id)
@@ -97,9 +113,32 @@ def chat(
         content=reply_text,
     )
     db.add(assistant_row)
+    db.flush()  # gives the reply its id, which the tool records point at
+
+    for position, execution in enumerate(agent.executions):
+        db.add(
+            ToolCall(
+                conversation_id=conversation_id,
+                project_id=project_id,
+                message_id=assistant_row.id,
+                sequence=position,
+                tool_name=execution.tool_name,
+                arguments=clean_for_storage(execution.arguments),
+                ok=execution.result.ok,
+                error_code=execution.result.error.code.value if execution.result.error else None,
+                result=clean_for_storage(execution.result.model_dump(mode="json")),
+                duration_ms=execution.duration_ms,
+            )
+        )
     db.commit()
 
-    logger.info("chat reply saved (conversation=%s, history_messages=%d)", conversation_id, len(history))
+    logger.info(
+        "chat reply saved (conversation=%s, history_messages=%d, model_calls=%d, tool_calls=%d)",
+        conversation_id,
+        len(history),
+        agent.model_calls,
+        len(agent.executions),
+    )
     return ChatResponse(
         conversation_id=conversation_id,
         user_message=MessageOut.model_validate(user_row),

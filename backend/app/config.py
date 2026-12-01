@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     max_message_chars: int = 2000  # NOTE: also used when the request schema is defined
     chat_history_limit: int = 20  # most recent messages sent to the AI as context
 
+    # Tool limits (Phase 3). A tool must not run forever or flood the AI with data.
+    tool_timeout_seconds: float = 10.0
+    tool_max_arguments_chars: int = 4000  # arguments the AI sends to a tool
+    tool_max_result_chars: int = 12000  # data a tool sends back to the AI
+
+    # Agent loop limits (Phase 3). They cap cost and stop a confused AI from looping.
+    agent_max_tool_rounds: int = 4  # times the AI may ask for tools in one customer message
+    agent_max_calls_per_round: int = 4  # tools it may request at once
+
     model_config = SettingsConfigDict(
         env_file=(ROOT_DIR / ".env", BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",

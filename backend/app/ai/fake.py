@@ -1,8 +1,9 @@
 """A fake AI for development and tests: no network, no cost, predictable output."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
-from app.ai.types import AIServiceError, ChatMessage
+from app.ai.types import AIServiceError, ChatMessage, ModelResponse
 
 
 class FakeAIService:
@@ -24,3 +25,10 @@ class FakeAIService:
             f"[fake AI] You said: {user_messages[-1].content} "
             f"(I have seen {len(user_messages)} message(s) from you.)"
         )
+
+    def generate(
+        self, messages: Sequence[ChatMessage], tools: Sequence[Mapping[str, Any]] = ()
+    ) -> ModelResponse:
+        """This simple fake never asks for tools: it just echoes (see ScriptedAIService
+        for a fake that does)."""
+        return ModelResponse(text=self.generate_reply(messages))

@@ -17,6 +17,23 @@ from app.routers import chat
 
 logger = logging.getLogger(__name__)
 
+
+def _configure_app_logging() -> None:
+    """Show our own log lines (tool runs, saved replies, failures) in the server console.
+
+    Only the "app" loggers are set up, so uvicorn's and libraries' output is unchanged.
+    Our logs hold event names, ids, counts and timings, never customer messages.
+    """
+    app_logger = logging.getLogger("app")
+    if not app_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        app_logger.addHandler(handler)
+    app_logger.setLevel(logging.INFO)
+
+
+_configure_app_logging()
+
 app = FastAPI(title=settings.app_name)
 
 # Allow the frontend (a different port) to call this API from the browser.

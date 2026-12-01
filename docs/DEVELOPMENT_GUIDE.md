@@ -116,7 +116,7 @@ We call Alembic through `python -m` because the plain `alembic` launcher can be 
 | `frontend/.env.local` | Optional frontend overrides | No |
 | `frontend/.env.example` | Template | Yes |
 
-Rules: secrets (passwords, API keys, tokens) live only in ignored `.env` files. Anything starting with `NEXT_PUBLIC_` is visible in the browser, so never put a secret in one.
+Rules: secrets (passwords, API keys, tokens) live only in ignored `.env` files. Never set `LANGSMITH_*` or `LANGCHAIN_*` variables: they switch on tracing that would send customer conversations to an outside service (D-043). Anything starting with `NEXT_PUBLIC_` is visible in the browser, so never put a secret in one.
 
 ## 8. Troubleshooting
 
@@ -127,6 +127,7 @@ Rules: secrets (passwords, API keys, tokens) live only in ignored `.env` files. 
 | Page shows "Could not reach the backend" | Backend not running, or not on port 8000 |
 | Page shows Database "HTTP 503" | Database container stopped. Run `docker compose up -d` |
 | "An Application Control policy has blocked this file" | Windows is blocking a compiled file. Allow it in Windows Security, or ask whoever manages the PC |
+| `ImportError ... Application Control policy` when starting the backend or running tests | Windows is blocking a compiled `.pyd` file in `backend/.venv` (seen with `jiter` and `uuid_utils`). Allow it in Windows Security or ask whoever manages the PC |
 | Port 5432, 8000 or 3000 already in use | Another program uses it. Stop that program |
 
 ## 9. Workflow for every task

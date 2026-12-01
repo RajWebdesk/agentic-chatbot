@@ -97,9 +97,11 @@ def test_follow_up_sends_earlier_messages_to_the_ai(client: TestClient, fake_ai:
     )
 
     sent_to_ai = fake_ai.calls[-1]
-    assert [(m.role, m.content) for m in sent_to_ai[:1]] == [("user", "My name is Asha")]
-    assert [m.role for m in sent_to_ai] == ["user", "assistant", "user"]
-    assert sent_to_ai[-1].content == "What is my name?"
+    assert sent_to_ai[0].role == "system"  # the agent's instructions always come first
+    conversation = sent_to_ai[1:]
+    assert [(m.role, m.content) for m in conversation[:1]] == [("user", "My name is Asha")]
+    assert [m.role for m in conversation] == ["user", "assistant", "user"]
+    assert conversation[-1].content == "What is my name?"
 
 
 def test_history_sent_to_the_ai_is_limited(
@@ -112,9 +114,10 @@ def test_history_sent_to_the_ai_is_limited(
 
     # Before "three": 4 stored messages; only the latest 2 are sent, plus the new one.
     sent_to_ai = fake_ai.calls[-1]
-    assert len(sent_to_ai) == 3
-    assert sent_to_ai[-1].content == "three"
-    assert "one" not in [m.content for m in sent_to_ai]
+    conversation = [m for m in sent_to_ai if m.role != "system"]
+    assert len(conversation) == 3
+    assert conversation[-1].content == "three"
+    assert "one" not in [m.content for m in conversation]
 
 
 def test_message_is_trimmed(client: TestClient):
@@ -319,8 +322,9 @@ def test_instructions_inside_a_message_reach_the_ai_only_as_user_text(
     client.post("/api/chat", json={"message": attack})
 
     sent = fake_ai.calls[-1]
-    assert [m.role for m in sent] == ["user"]  # no way to smuggle in a system message
-    assert sent[0].content == attack
+    assert [m.role for m in sent] == ["system", "user"]  # no way to smuggle in a system message
+    assert attack not in sent[0].content  # the instructions are ours alone
+    assert sent[1].content == attack
 
 
 def test_nul_character_is_rejected_cleanly_not_a_server_error(

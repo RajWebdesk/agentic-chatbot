@@ -57,15 +57,15 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 ### Phase 3 - Central AI Agent and Tool System
 **Goal:** Turn the chatbot into an agent that decides when it needs tools and uses their results.
 
-- [ ] 3.1 Define the central agent's instructions and boundaries
+- [x] 3.1 Define the central agent's instructions and boundaries
 - [x] 3.2 Define tool schemas and input/output formats
-- [ ] 3.3 Create a tool registry
-- [ ] 3.4 Implement backend tool execution and validation
+- [x] 3.3 Create a tool registry
+- [x] 3.4 Implement backend tool execution and validation
 - [ ] 3.5 Connect AI tool calling
-- [ ] 3.6 Build the agent workflow with LangGraph
-- [ ] 3.7 Implement the tool-result loop
-- [ ] 3.8 Enforce tool permissions and required-input validation
-- [ ] 3.9 Handle tool failures, timeouts and invalid responses
+- [x] 3.6 Build the agent workflow with LangGraph
+- [x] 3.7 Implement the tool-result loop
+- [x] 3.8 Enforce tool permissions and required-input validation
+- [x] 3.9 Handle tool failures, timeouts and invalid responses
 - [ ] 3.10 Test tool selection and agent responses
 
 Initial tools (mock data where necessary): `search_products`, `get_product_details`, `check_inventory`, `search_knowledge`.

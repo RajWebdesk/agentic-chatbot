@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
-from app.models import DEFAULT_PROJECT_ID, Conversation, Message, Project
+from app.models import DEFAULT_PROJECT_ID, Conversation, Message, Project, ToolCall
 
 
 @pytest.fixture
@@ -155,3 +155,94 @@ def test_each_project_only_sees_its_own_messages(db: Session):
     assert [m.content for m in their_rows] == ["their private question"]
     assert "their private question" not in [m.content for m in my_rows]
     assert "my secret order question" in [m.content for m in my_rows]
+
+
+# --- tool_calls ---
+
+
+def make_tool_call(conversation: Conversation, message: Message, **overrides) -> ToolCall:
+    values = dict(
+        conversation_id=conversation.id,
+        project_id=conversation.project_id,
+        message_id=message.id,
+        sequence=0,
+        tool_name="search_products",
+        arguments={"query": "shoes"},
+        ok=True,
+        error_code=None,
+        result={"ok": True, "data": {"products": []}, "error": None},
+        duration_ms=12,
+    )
+    values.update(overrides)
+    return ToolCall(**values)
+
+
+def test_tool_call_round_trips_unicode_json(db: Session):
+    conversation = make_conversation(db, DEFAULT_PROJECT_ID)
+    reply = add_message(db, conversation, "assistant", "ok")
+    arguments = {"query": "काले जूते 👟", "max_price": 2000}
+    db.add(make_tool_call(conversation, reply, arguments=arguments))
+    db.flush()
+
+    saved = db.scalars(select(ToolCall).where(ToolCall.message_id == reply.id)).one()
+    db.refresh(saved)
+    assert saved.arguments == arguments
+
+
+def test_tool_call_arguments_may_be_missing_or_plain_text(db: Session):
+    conversation = make_conversation(db, DEFAULT_PROJECT_ID)
+    reply = add_message(db, conversation, "assistant", "ok")
+    db.add(make_tool_call(conversation, reply, sequence=0, arguments=None))
+    db.add(make_tool_call(conversation, reply, sequence=1, arguments="not json {"))
+    db.flush()  # accepted: the AI's raw text is kept when it was not valid JSON
+
+
+def test_tool_call_cannot_claim_a_different_project_than_its_message(db: Session):
+    """The core isolation rule, enforced by the database itself."""
+    other = make_project(db)
+    conversation = make_conversation(db, DEFAULT_PROJECT_ID)
+    reply = add_message(db, conversation, "assistant", "ok")
+
+    db.add(make_tool_call(conversation, reply, project_id=other.id))
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_tool_call_cannot_point_at_a_message_of_another_conversation(db: Session):
+    first = make_conversation(db, DEFAULT_PROJECT_ID)
+    second = make_conversation(db, DEFAULT_PROJECT_ID)
+    reply_in_first = add_message(db, first, "assistant", "ok")
+
+    db.add(make_tool_call(second, reply_in_first))  # second conversation, first conversation's message
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_tool_call_needs_an_existing_message(db: Session):
+    conversation = make_conversation(db, DEFAULT_PROJECT_ID)
+    ghost = Message(id=999_999_999, conversation_id=conversation.id, project_id=conversation.project_id)
+    db.add(make_tool_call(conversation, ghost))
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+@pytest.mark.parametrize("bad", [{"duration_ms": -1}, {"sequence": -1}])
+def test_tool_call_numbers_cannot_be_negative(db: Session, bad):
+    conversation = make_conversation(db, DEFAULT_PROJECT_ID)
+    reply = add_message(db, conversation, "assistant", "ok")
+    db.add(make_tool_call(conversation, reply, **bad))
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_deleting_a_conversation_deletes_its_tool_calls(db: Session):
+    conversation = make_conversation(db, DEFAULT_PROJECT_ID)
+    reply = add_message(db, conversation, "assistant", "ok")
+    db.add(make_tool_call(conversation, reply))
+    db.flush()
+
+    db.execute(delete(Conversation).where(Conversation.id == conversation.id))
+    remaining = db.scalar(
+        select(func.count()).select_from(ToolCall).where(ToolCall.conversation_id == conversation.id)
+    )
+    assert remaining == 0

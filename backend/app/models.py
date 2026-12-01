@@ -6,6 +6,7 @@ so data from different businesses can never be mixed up.
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -15,12 +16,14 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Identity,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
     Uuid,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -99,6 +102,8 @@ class Message(Base):
         CheckConstraint(
             "role IN ('user', 'assistant')", name="ck_messages_role"
         ),
+        # Lets `tool_calls` point at a message together with its conversation and project.
+        UniqueConstraint("id", "conversation_id", "project_id", name="uq_messages_id_conversation_project"),
         Index("ix_messages_conversation_id_id", "conversation_id", "id"),
     )
 
@@ -108,6 +113,48 @@ class Message(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     role: Mapped[str] = mapped_column(String(20))
     content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ToolCall(Base):
+    """One tool the AI asked to run while answering a customer (the Scope's audit trail).
+
+    Rows are written together with the user message and the assistant reply they belong
+    to, and only if the whole turn succeeded.
+    """
+
+    __tablename__ = "tool_calls"
+    __table_args__ = (
+        # Isolation rule: a tool call must match ONE message exactly, including that
+        # message's conversation and project, so it can never be attached to another
+        # project's conversation. (The message in turn must match its conversation.)
+        ForeignKeyConstraint(
+            ["message_id", "conversation_id", "project_id"],
+            ["messages.id", "messages.conversation_id", "messages.project_id"],
+            ondelete="CASCADE",
+            name="fk_tool_calls_message_conversation_project",
+        ),
+        CheckConstraint("duration_ms >= 0", name="ck_tool_calls_duration"),
+        CheckConstraint("sequence >= 0", name="ck_tool_calls_sequence"),
+        Index("ix_tool_calls_conversation_id_id", "conversation_id", "id"),
+        Index("ix_tool_calls_message_id", "message_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    # The assistant reply that these tool results helped to produce.
+    message_id: Mapped[int] = mapped_column(BigInteger)
+    sequence: Mapped[int] = mapped_column(Integer)  # order within that reply, from 0
+    tool_name: Mapped[str] = mapped_column(String(100))
+    # What the AI sent: a JSON object when it was valid JSON, otherwise a shortened string.
+    arguments: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    ok: Mapped[bool] = mapped_column()
+    error_code: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    result: Mapped[Any] = mapped_column(JSONB)  # the full result the AI received
+    duration_ms: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -3,15 +3,63 @@
 from dataclasses import dataclass
 from typing import Literal
 
-Role = Literal["system", "user", "assistant"]
+Role = Literal["system", "user", "assistant", "tool"]
+
+
+@dataclass(frozen=True)
+class ToolCallRequest:
+    """The AI asking the backend to run one tool. It is only a REQUEST: the backend
+    decides whether and how to run it (see app/tools/executor.py)."""
+
+    id: str  # lets the answer be matched to this request
+    name: str
+    arguments: str  # JSON text exactly as the AI wrote it; NOT yet validated
 
 
 @dataclass(frozen=True)
 class ChatMessage:
-    """One message in a conversation, in the form the AI service understands."""
+    """One message in a conversation, in the form the AI service understands.
+
+    Ordinary chat uses role "user" or "assistant" with `content`. Tool use adds two kinds:
+      * an "assistant" message that carries `tool_calls` (its content may be empty), and
+      * a "tool" message holding one tool's result, with the `tool_call_id` it answers.
+    """
 
     role: Role
     content: str
+    tool_calls: tuple[ToolCallRequest, ...] = ()
+    tool_call_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.role == "tool" and not self.tool_call_id:
+            raise ValueError("A tool message needs the tool_call_id it answers.")
+        if self.role != "tool" and self.tool_call_id is not None:
+            raise ValueError("Only a tool message may have a tool_call_id.")
+        if self.tool_calls and self.role != "assistant":
+            raise ValueError("Only an assistant message may carry tool calls.")
+
+
+@dataclass(frozen=True)
+class TokenUsage:
+    """How much the AI read and wrote. Tokens are what the provider charges for."""
+
+    input_tokens: int
+    output_tokens: int
+
+
+@dataclass(frozen=True)
+class ModelResponse:
+    """What the AI answered: final text, tool requests, or both."""
+
+    text: str | None = None
+    tool_calls: tuple[ToolCallRequest, ...] = ()
+    usage: TokenUsage | None = None
+    # True if the AI hit the reply-length limit, so text (or tool arguments) may be cut off.
+    truncated: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.tool_calls and not (self.text and self.text.strip()):
+            raise ValueError("A model response needs text or at least one tool call.")
 
 
 class AIServiceError(Exception):

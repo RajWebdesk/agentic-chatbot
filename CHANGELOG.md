@@ -10,6 +10,33 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 - Shared input check `app/validators.py` (NUL characters).
 - 84 new tests (150 backend tests in total).
 
+### Added (Phase 3, Step B)
+- Tool registry, executor (permission, JSON, schema, time-limit and result-size gates, safe coded errors), per-project tool permissions that fail closed, and the trusted `ToolContext` (`backend/app/tools/`).
+- The four tools: `search_products`, `get_product_details`, `check_inventory` (understands size words such as "medium") and `search_knowledge`, plus their AI-facing descriptions.
+- Mock knowledge base (`backend/app/knowledge/`) with six invented store policies and a per-project lookup that never shares documents between projects.
+- Tool settings: `TOOL_TIMEOUT_SECONDS`, `TOOL_MAX_ARGUMENTS_CHARS`, `TOOL_MAX_RESULT_CHARS`.
+- 89 new tests (239 backend tests in total).
+
+### Added (Phase 3, Step C)
+- Tool-calling support in the AI layer: messages that carry tool requests or tool results, `ModelResponse` (text and/or tool requests, token usage, cut-off flag), `AIService.generate(messages, tools)`, and the OpenAI mapping for all of it.
+- `ScriptedAIService`: a scripted fake AI for testing the agent loop without a key.
+- 23 new tests (262 backend tests in total).
+
+### Added (Phase 3, Step D)
+- The agent loop (`backend/app/agent/loop.py`) built with LangGraph: ask the AI, run requested tools through the safe executor, feed back the results, repeat, with limits on rounds and tools per round, a forced final answer (or fixed fallback message) when the limit is hit, and AI failures passed up unchanged.
+- Settings `AGENT_MAX_TOOL_ROUNDS` and `AGENT_MAX_CALLS_PER_ROUND`.
+- 25 new tests (287 backend tests in total).
+
+### Added (Phase 3, Step E)
+- The agent's real instructions (`backend/app/agent/prompts.py`) with a safe store-name placeholder.
+- Migration `0003` and the `ToolCall` model: an audit trail of tool use, protected by a composite foreign key so a tool call can never belong to another project's conversation.
+- `/api/chat` now runs the agent loop and saves tool records with the reply; the response shape and history endpoint are unchanged and hide tool details.
+- The app's own log lines are shown in the server console.
+- 42 new tests (327 backend tests in total).
+
+### Changed
+- The AI now always receives the agent's instructions as the first message of each chat request.
+
 ## [Phase 2 complete] - 2026-12-01 - Basic AI Chatbot (real OpenAI key and model deferred, D-035)
 
 ### Added

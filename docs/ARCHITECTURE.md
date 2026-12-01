@@ -51,7 +51,14 @@ Flow of `POST /api/chat`: validate the request, read recent history for the curr
 - `app/commerce/adapter.py`: the `CommerceAdapter` contract (search, product details, inventory). The mock store implements it now; Shopify will in Phase 4.
 - `app/commerce/factory.py`: `get_commerce_adapter(project_id)` returns the adapter for that project only, or refuses if the project has no store.
 - `app/tools/schemas.py`: what the AI may send each tool (no project field, unknown fields refused) and the `ToolResult` it gets back (data or a coded safe error).
-- The registry, validation, agent loop and wiring into `/api/chat` come in the next Phase 3 steps; nothing in the chat flow uses these yet.
+- `app/tools/registry.py` and `default_registry.py`: the list of four tools and the descriptions the AI reads. Only tools a project may use are shown to the AI.
+- `app/tools/executor.py`: runs one tool request through five gates (permission, JSON, schema, time limit, result size) and always returns a `ToolResult`, never an exception.
+- `app/tools/context.py`: the trusted `ToolContext` (project, allowed tools, store and knowledge lookups) that the backend builds. The AI cannot see or change it.
+- `app/knowledge/`: the knowledge-base contract and a mock implementation (Phase 5 replaces it with pgvector search).
+- `app/ai/`: the AI service can now answer with final text OR tool requests (`generate(messages, tools)`). `ScriptedAIService` is a scripted fake used to test the agent loop without a real model.
+- `app/agent/loop.py`: the agent loop (LangGraph). It asks the AI, runs requested tools through the executor, feeds the results back and repeats, with limits on rounds and tools per round. If the AI cannot finish within the limits it is told to answer with what it has, or the customer gets a fixed fallback message. AI failures propagate and nothing is saved.
+- `app/agent/prompts.py`: the agent's instructions (what it may do, honesty and safety rules, language).
+- **`/api/chat` now uses all of this:** it reads recent history, builds the trusted tool context from the resolved project, runs the agent loop, and then saves the user message, the reply and one `tool_calls` row per tool request in a single transaction. With the fake AI (no key) the chat works but never uses tools; a real model is connected in Phase 3, Step F.
 
 ### Request flow today
 
