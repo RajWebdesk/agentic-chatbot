@@ -37,3 +37,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Evaluation reports (model output for invented test prompts)
+backend/evals/results/

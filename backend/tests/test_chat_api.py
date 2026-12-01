@@ -14,7 +14,7 @@ from app.ai.types import AIConfigError, AIServiceError, AITimeoutError, AIUnavai
 from app.config import settings
 from app.db import engine, get_db
 from app.main import app
-from app.models import DEFAULT_PROJECT_ID, Conversation, Message, Project
+from app.models import DEFAULT_PROJECT_ID, Conversation, Message, Project, ToolCall
 
 
 @pytest.fixture
@@ -48,6 +48,14 @@ def client(db: Session, fake_ai: FakeAIService) -> Iterator[TestClient]:
         yield TestClient(app)
     finally:
         app.dependency_overrides.clear()
+
+
+def row_counts(db: Session) -> tuple[int, int, int]:
+    """(conversations, messages, tool calls) already in the database. Tests compare before
+    and after, so they stay correct even if your development database holds real test chats."""
+    return tuple(
+        db.scalar(select(func.count()).select_from(table)) for table in (Conversation, Message, ToolCall)
+    )
 
 
 def count_messages(db: Session, conversation_id: str | uuid.UUID) -> int:
@@ -139,10 +147,11 @@ def test_message_is_trimmed(client: TestClient):
 def test_invalid_requests_are_rejected_and_save_nothing(
     client: TestClient, db: Session, fake_ai: FakeAIService, payload
 ):
+    before = row_counts(db)
     response = client.post("/api/chat", json=payload)
     assert response.status_code == 422
     assert fake_ai.calls == []  # the AI was never called (no cost)
-    assert db.scalar(select(func.count()).select_from(Conversation)) == 0
+    assert row_counts(db) == before
 
 
 def test_longest_allowed_message_is_accepted(client: TestClient):
@@ -203,12 +212,12 @@ def test_ai_failure_gives_a_safe_error_and_saves_nothing(
     client: TestClient, db: Session, fake_ai: FakeAIService, error, status
 ):
     fake_ai.error = error
+    before = row_counts(db)
     response = client.post("/api/chat", json={"message": "hi"})
 
     assert response.status_code == status
     assert "internal" not in response.text and "sk-secret" not in response.text
-    assert db.scalar(select(func.count()).select_from(Conversation)) == 0
-    assert db.scalar(select(func.count()).select_from(Message)) == 0
+    assert row_counts(db) == before
 
 
 def test_failed_reply_in_existing_conversation_saves_nothing_and_retry_has_no_duplicates(

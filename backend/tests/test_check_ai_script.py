@@ -16,29 +16,36 @@ def test_a_working_provider_passes_both_checks(capsys):
         [
             ModelResponse(text="pong", usage=TokenUsage(10, 2)),
             call_tool("search_products", '{"query": "black shoes", "max_price": 2000}'),
+            # check 3, the full round trip: ask for the tool, then answer from its result
+            call_tool("search_products", '{"query": "black shoes", "max_price": 2000}'),
+            text("Yes, two pairs."),
         ]
     )
     assert check_ai.run_checks(ai) is True
     out = capsys.readouterr().out
     assert "pong" in out and "asked for: search_products" in out
+    assert "tool run:  search_products  ok=True" in out and "Yes, two pairs." in out
 
 
 def test_a_cut_off_reply_is_reported_as_a_problem(capsys):
-    ai = ScriptedAIService([ModelResponse(text="po", truncated=True), call_tool("search_products")])
+    ai = ScriptedAIService(
+        [ModelResponse(text="po", truncated=True), call_tool("search_products"), call_tool("search_products"), text("ok")]
+    )
     assert check_ai.run_checks(ai) is False
     assert "AI_MAX_OUTPUT_TOKENS" in capsys.readouterr().out
 
 
 def test_an_ai_that_ignores_the_tools_is_reported(capsys):
-    ai = ScriptedAIService([text("pong"), text("Yes, we have shoes!")])
+    ai = ScriptedAIService([text("pong"), text("Yes, we have shoes!"), text("Yes, we have shoes!")])
     assert check_ai.run_checks(ai) is False
-    assert "without using a tool" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "without using a tool" in out and "no tool was used" in out.lower()
 
 
 def test_failures_are_reported_not_raised(capsys):
-    ai = ScriptedAIService([AITimeoutError("slow"), AITimeoutError("slow")])
+    ai = ScriptedAIService([AITimeoutError("slow"), AITimeoutError("slow"), AITimeoutError("slow")])
     assert check_ai.run_checks(ai) is False
-    assert "AITimeoutError" in capsys.readouterr().out
+    assert capsys.readouterr().out.count("AITimeoutError") == 3
 
 
 def test_the_key_is_never_printed(monkeypatch: pytest.MonkeyPatch, capsys):

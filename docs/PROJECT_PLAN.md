@@ -40,7 +40,7 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 ### Phase 2 - Basic AI Chatbot
 **Goal:** A working chatbot before introducing commerce tools and complex agent workflows.
 
-- [ ] 2.1 Configure the AI provider and model — **DEFERRED** (2026-12-01): no real AI key yet; the owner now has a free Gemini key (D-045), so real calls will use Gemini first and OpenAI later. The provider code, settings and key handling are built and tested with a fake network; only choosing the model and a real call remain. Must be done before Phase 3 task 3.5 (see D-035)
+- [x] 2.1 Configure the AI provider and model (done 2026-12-02 with Gemini through its OpenAI-compatible endpoint, D-046; OpenAI is supported and will be used later)
 - [x] 2.2 Securely configure the API key
 - [x] 2.3 Create a reusable AI service
 - [x] 2.4 Implement a chat API endpoint
@@ -61,12 +61,12 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 - [x] 3.2 Define tool schemas and input/output formats
 - [x] 3.3 Create a tool registry
 - [x] 3.4 Implement backend tool execution and validation
-- [ ] 3.5 Connect AI tool calling
+- [x] 3.5 Connect AI tool calling (verified with the real Gemini model, D-046)
 - [x] 3.6 Build the agent workflow with LangGraph
 - [x] 3.7 Implement the tool-result loop
 - [x] 3.8 Enforce tool permissions and required-input validation
 - [x] 3.9 Handle tool failures, timeouts and invalid responses
-- [ ] 3.10 Test tool selection and agent responses
+- [x] 3.10 Test tool selection and agent responses (evaluation set: 37 of 37 pass on Gemini, D-047)
 
 Initial tools (mock data where necessary): `search_products`, `get_product_details`, `check_inventory`, `search_knowledge`.
 
@@ -243,8 +243,8 @@ Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10, completed in seq
 | Phase | Name | Status | Completion checkpoint |
 |---|---|---|---|
 | 1 | Project Foundation | Done (2026-12-01) | Local app, frontend/backend connection, and DB verified |
-| 2 | Basic AI Chatbot | Done (2026-12-01), task 2.1 deferred | Chat and persisted history work (verified with the fake AI) |
-| 3 | Central AI Agent and Tool System | In progress | Agent can safely select and execute tools |
+| 2 | Basic AI Chatbot | Done (2026-12-01); task 2.1 completed 2026-12-02 | Chat and persisted history work (verified with the fake AI) |
+| 3 | Central AI Agent and Tool System | Done (2026-12-02), pending commit | Agent can safely select and execute tools |
 | 4 | Shopify Integration | Not started | Real store product data retrieved accurately |
 | 5 | Knowledge Base and RAG | Not started | Project documents retrieved and used with sources |
 | 6 | Multi-Project and Tenant Isolation | Not started | Projects remain isolated across data and tools |

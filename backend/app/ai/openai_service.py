@@ -26,6 +26,17 @@ from app.ai.types import (
 logger = logging.getLogger(__name__)
 
 
+def _to_openai_tool_call(call: ToolCallRequest) -> dict[str, Any]:
+    sent: dict[str, Any] = {
+        "id": call.id,
+        "type": "function",
+        "function": {"name": call.name, "arguments": call.arguments},
+    }
+    if call.provider_data:
+        sent["extra_content"] = call.provider_data  # handed back unchanged (see ToolCallRequest)
+    return sent
+
+
 def _to_openai_message(message: ChatMessage) -> dict[str, Any]:
     """Convert our message into the shape OpenAI expects."""
     if message.role == "tool":
@@ -34,14 +45,7 @@ def _to_openai_message(message: ChatMessage) -> dict[str, Any]:
         return {
             "role": "assistant",
             "content": message.content or None,
-            "tool_calls": [
-                {
-                    "id": call.id,
-                    "type": "function",
-                    "function": {"name": call.name, "arguments": call.arguments},
-                }
-                for call in message.tool_calls
-            ],
+            "tool_calls": [_to_openai_tool_call(call) for call in message.tool_calls],
         }
     return {"role": message.role, "content": message.content}
 
@@ -106,16 +110,16 @@ class OpenAIService:
         try:
             return self.client.chat.completions.create(**request)
         except openai.APITimeoutError as exc:  # must come before APIConnectionError
-            logger.warning("OpenAI request timed out")
+            logger.warning("AI request timed out")
             raise AITimeoutError("The AI took too long to answer.") from exc
         except (openai.AuthenticationError, openai.PermissionDeniedError) as exc:
-            logger.error("OpenAI rejected our credentials (status %s)", exc.status_code)
+            logger.error("AI provider rejected our credentials (status %s)", exc.status_code)
             raise AIConfigError("The AI credentials were rejected.") from exc
         except openai.RateLimitError as exc:
-            logger.warning("OpenAI rate limit or quota reached")
+            logger.warning("AI provider rate limit or quota reached")
             raise AIUnavailableError("The AI is busy or out of quota.") from exc
         except openai.APIConnectionError as exc:
-            logger.warning("Could not connect to OpenAI")
+            logger.warning("Could not connect to the AI provider")
             raise AIUnavailableError("Could not reach the AI.") from exc
         except openai.APIStatusError as exc:
             # Status, error code and the NAME of the offending parameter (for example an
@@ -130,13 +134,13 @@ class OpenAIService:
             raise AIUnavailableError("The AI returned an error.") from exc
         except openai.OpenAIError as exc:
             # Log only the error type: messages from some errors can echo parts of the key.
-            logger.error("Unexpected OpenAI library error: %s", type(exc).__name__)
+            logger.error("Unexpected AI library error: %s", type(exc).__name__)
             raise AIServiceError("The AI request failed.") from exc
 
     @staticmethod
     def _parse(response: Any) -> ModelResponse:
         if not response.choices:
-            logger.warning("OpenAI returned no choices")
+            logger.warning("AI provider returned no choices")
             raise AIUnavailableError("The AI returned an empty reply.")
         choice = response.choices[0]
         message = choice.message
@@ -151,13 +155,19 @@ class OpenAIService:
             # needs its own id, because each tool answer is matched to it.
             call_id = call.id if call.id and call.id not in used_ids else f"call_{uuid.uuid4().hex[:12]}"
             used_ids.add(call_id)
+            extra = (getattr(call, "model_extra", None) or {}).get("extra_content")
             calls.append(
-                ToolCallRequest(id=call_id, name=function.name, arguments=function.arguments or "{}")
+                ToolCallRequest(
+                    id=call_id,
+                    name=function.name,
+                    arguments=function.arguments or "{}",
+                    provider_data=extra if isinstance(extra, dict) else None,
+                )
             )
 
         text = (message.content or "").strip() or None
         if not calls and text is None:
-            logger.warning("OpenAI returned an empty reply")
+            logger.warning("AI provider returned an empty reply")
             raise AIUnavailableError("The AI returned an empty reply.")
 
         usage = None

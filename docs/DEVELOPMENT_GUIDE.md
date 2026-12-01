@@ -134,6 +134,19 @@ AI_REASONING_EFFORT=low
 
 Check the connection with `uv run python -m scripts.check_ai` (run from `backend/`). It prints the settings in use (never the key) and sends two tiny invented test messages. Restart the backend after changing `.env`. To switch to OpenAI later, set `AI_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL`.
 
+## 7b. Evaluating the AI's answers
+
+`backend/evals/` holds 37 invented customer messages and checks on the answers (invented prices or links, wrong tool use, leaked instructions, wrong language). It needs a real AI configured in `backend/.env`. From `backend/`:
+
+```powershell
+uv run python -m evals.run_eval --list                      # show the cases, call nothing
+uv run python -m evals.run_eval                             # run all 37 (about 8 minutes)
+uv run python -m evals.run_eval --category hinglish         # one category
+uv run python -m evals.run_eval --only normal-black-shoes   # chosen cases
+```
+
+Reports are written to `backend/evals/results/` (Git-ignored). A FAIL means a hard rule broke; a REVIEW means a person should read the answer. Run it after any change to the prompt, the tools or the model, and read the answers of any FAIL or REVIEW before deciding whether the AI or the check is wrong. It is not part of `pytest`: it is slow, depends on a real model and varies between runs.
+
 ## 8. Troubleshooting
 
 | Problem | Likely cause and fix |

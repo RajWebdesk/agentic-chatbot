@@ -2,17 +2,22 @@
 
 Run from the backend folder:   uv run python -m scripts.check_ai
 
-It prints the settings in use (never the key itself), sends a harmless test message, and
-then checks that the AI can ASK for a tool (the tool is not run). Only invented test text
-is sent, never real customer data. A real call may cost a little (free on a free key).
+It prints the settings in use (never the key itself), sends a harmless test message,
+checks that the AI can ASK for a tool (not run), and finally does a full round trip: the AI
+asks, the tool runs on the MOCK store, and the AI answers from the result. Only invented
+test text is sent, never real customer data. A real call may cost a little (free on a free key).
 """
 
 import sys
 
+from app.agent.loop import run_agent
+from app.agent.prompts import build_system_prompt
 from app.ai.base import AIService
 from app.ai.factory import get_ai_service
 from app.ai.types import AIServiceError, ChatMessage
 from app.config import settings
+from app.models import DEFAULT_PROJECT_ID
+from app.tools.context import ToolContext
 from app.tools.default_registry import default_registry
 from app.tools.permissions import ALL_TOOL_NAMES
 
@@ -75,6 +80,27 @@ def run_checks(ai: AIService) -> bool:
     except AIServiceError as error:
         ok = False
         print(f"   FAILED: {type(error).__name__}: {error}")
+
+    print("\n3) Full round trip: ask, run the tool on the mock store, answer from the result")
+    try:
+        result = run_agent(
+            ai,
+            default_registry,
+            ToolContext.for_project(DEFAULT_PROJECT_ID),
+            [],
+            "Do you have black shoes under 2000 rupees?",
+            system_prompt=build_system_prompt(),
+        )
+        for execution in result.executions:
+            print(f"   tool run:  {execution.tool_name}  ok={execution.result.ok}")
+        print(f"   AI calls:  {result.model_calls}   usage: {result.usage}")
+        print(f"   answer:    {result.text}")
+        if not result.executions:
+            ok = False
+            print("   PROBLEM: no tool was used.")
+    except AIServiceError as error:
+        ok = False
+        print(f"   FAILED: {type(error).__name__}: {error} (the status is in the log line above)")
 
     return ok
 

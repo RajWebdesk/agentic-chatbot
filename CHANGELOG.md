@@ -49,6 +49,18 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 - A blank setting line such as `AI_REASONING_EFFORT=` in `.env` now means "not set".
 - 6 new tests (351 backend tests in total).
 
+### Verified with a real model (Gemini)
+- The first real AI calls worked end to end through the chat endpoint (search, stock, policy, Hinglish, out-of-scope, injection test).
+- Tool requests now carry provider data (Gemini 3 "thought signatures") that is sent back unchanged; without it Gemini rejects the next step.
+- `scripts/check_ai.py` gained a full round-trip check.
+- Tests no longer assume an empty development database, and provider log messages are provider-neutral.
+- 355 backend tests in total.
+
+### Added (Phase 3 evaluation)
+- The evaluation set (`backend/evals/`): 37 invented customer messages across ten categories, automatic checks (every price and link must come from tool results; tool use; required and forbidden wording; language match), and a runner that writes reports. 37 of 37 cases pass on Gemini after two rounds of fixes (D-047).
+- Prompt rule: answer in the language of the customer's latest message and never switch.
+- 39 new tests (394 backend tests in total).
+
 ## [Phase 2 complete] - 2026-12-01 - Basic AI Chatbot (real OpenAI key and model deferred, D-035)
 
 ### Added

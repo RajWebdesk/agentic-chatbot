@@ -51,6 +51,14 @@ def chat(db: Session):
     return send
 
 
+def row_counts(db: Session) -> tuple[int, int, int]:
+    """(conversations, messages, tool calls) already in the database. Tests compare before
+    and after, so they stay correct even if your development database holds real test chats."""
+    return tuple(
+        db.scalar(select(func.count()).select_from(table)) for table in (Conversation, Message, ToolCall)
+    )
+
+
 def tool_rows(db: Session, conversation_id=None) -> list[ToolCall]:
     query = select(ToolCall).order_by(ToolCall.id)
     if conversation_id:
@@ -164,20 +172,21 @@ def test_a_chat_without_tools_records_none(chat, db):
     ("error", "status"), [(AITimeoutError("slow"), 504), (AIUnavailableError("down"), 503)]
 )
 def test_an_ai_failure_after_a_tool_ran_saves_nothing(chat, db, error, status):
+    before = row_counts(db)
     response, _ = chat([call_tool("search_products", "{}"), error])
     assert response.status_code == status
-    assert db.scalar(select(func.count()).select_from(Conversation)) == 0
-    assert db.scalar(select(func.count()).select_from(Message)) == 0
-    assert tool_rows(db) == []
+    assert row_counts(db) == before
 
 
 def test_retry_after_a_failure_leaves_one_clean_set_of_records(chat, db):
+    before = row_counts(db)
     failed, _ = chat([call_tool("search_products", "{}"), AITimeoutError("slow")], "shoes?")
     assert failed.status_code == 504
+    assert row_counts(db) == before  # the failed attempt left nothing behind
     worked, _ = chat([call_tool("search_products", "{}"), text("Here you go.")], "shoes?")
     assert worked.status_code == 200
-    assert len(tool_rows(db)) == 1
-    assert db.scalar(select(func.count()).select_from(Message)) == 2
+    # exactly one conversation, two messages and one tool record were added
+    assert tuple(a - b for a, b in zip(row_counts(db), before)) == (1, 2, 1)
 
 
 # --- what customers can see ---

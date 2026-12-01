@@ -1,7 +1,7 @@
 """Shared types for the AI service."""
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 Role = Literal["system", "user", "assistant", "tool"]
 
@@ -14,6 +14,10 @@ class ToolCallRequest:
     id: str  # lets the answer be matched to this request
     name: str
     arguments: str  # JSON text exactly as the AI wrote it; NOT yet validated
+    # Opaque extra data some providers attach to a tool request and require back, unchanged,
+    # when the conversation continues (Gemini 3 sends a "thought signature" here and rejects
+    # the next step without it). We never read it; we only hand it back.
+    provider_data: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

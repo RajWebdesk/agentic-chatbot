@@ -227,3 +227,60 @@ def test_openai_still_uses_the_default_address(monkeypatch):
     service = get_ai_service()
     assert "api.openai.com" in str(service.client.base_url)
     assert service.send_store_flag is True
+
+
+# --- Gemini 3 "thought signatures": data attached to a tool request that must be sent back ---
+
+SIGNATURE = {"google": {"thought_signature": "c2lnbmF0dXJlLXRlc3Q="}}
+
+
+def test_a_thought_signature_on_a_tool_request_is_kept():
+    def handler(request):
+        call = tool_call("call_1", "search_products", '{"query": "shoes"}')
+        call["extra_content"] = SIGNATURE
+        return completion({"content": None, "tool_calls": [call]}, finish_reason="tool_calls")
+
+    calls = make_service(handler).generate([ChatMessage("user", "x")], TOOLS).tool_calls
+    assert calls[0].provider_data == SIGNATURE
+
+
+def test_tool_requests_without_extra_data_have_none():
+    def handler(request):
+        return completion({"content": None, "tool_calls": [tool_call("a")]}, finish_reason="tool_calls")
+
+    assert make_service(handler).generate([ChatMessage("user", "x")], TOOLS).tool_calls[0].provider_data is None
+
+
+def test_the_thought_signature_is_sent_back_unchanged_when_the_conversation_continues():
+    """Gemini 3 answers HTTP 400 to the next step if the signature is missing."""
+    from app.ai.types import ToolCallRequest
+
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return completion({"content": "Two pairs found."})
+
+    asked = ToolCallRequest("call_1", "search_products", '{"query": "shoes"}', provider_data=SIGNATURE)
+    plain = ToolCallRequest("call_2", "search_knowledge", '{"question": "returns"}')
+    messages = [
+        ChatMessage("user", "shoes?"),
+        ChatMessage("assistant", "", tool_calls=(asked, plain)),
+        ChatMessage("tool", "{}", tool_call_id="call_1"),
+        ChatMessage("tool", "{}", tool_call_id="call_2"),
+    ]
+    make_service(handler).generate(messages, TOOLS)
+
+    sent_calls = seen["body"]["messages"][2]["tool_calls"]
+    assert sent_calls[0]["extra_content"] == SIGNATURE
+    assert "extra_content" not in sent_calls[1]  # only sent when the provider gave us some
+
+
+def test_a_generated_id_keeps_the_providers_extra_data():
+    def handler(request):
+        call = tool_call("")
+        call["extra_content"] = SIGNATURE
+        return completion({"content": None, "tool_calls": [call]}, finish_reason="tool_calls")
+
+    call = make_service(handler).generate([ChatMessage("user", "x")], TOOLS).tool_calls[0]
+    assert call.id.startswith("call_") and call.provider_data == SIGNATURE
