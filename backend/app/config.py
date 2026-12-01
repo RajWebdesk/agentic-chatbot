@@ -11,7 +11,7 @@ Two files are read (the second one wins if a value appears in both):
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -36,12 +36,25 @@ class Settings(BaseSettings):
 
     # AI. "fake" gives canned replies (no network, no cost) and is the default.
     # "openai" calls the real OpenAI API and needs a key and a model name.
-    ai_provider: Literal["fake", "openai"] = "fake"
+    ai_provider: Literal["fake", "openai", "gemini"] = "fake"
     # SecretStr hides the value if the settings are ever printed or logged.
     openai_api_key: SecretStr | None = None
     openai_model: str | None = None  # no default: the model is chosen with the project owner (D-010)
+    # Gemini is reached through Google's OpenAI-compatible endpoint (D-045).
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str | None = None
+    # A FREE-tier Gemini key lets Google use prompts and responses to improve its products
+    # and human reviewers may read them. Such a key may only be used in development, with
+    # test data. Set this to true ONLY for a key from a billing-enabled Google Cloud project.
+    gemini_key_is_paid: bool = False
     ai_timeout_seconds: float = 30.0
+    # Thinking models (Gemini 3.x) spend part of this budget on hidden reasoning, so
+    # 500 can be too small for them: raise it (for example 1500) together with
+    # AI_REASONING_EFFORT=low.
     ai_max_output_tokens: int = 500
+    # Optional: "minimal", "low", "medium" or "high". Leave unset for models that do not
+    # support it.
+    ai_reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
 
     # Chat limits. They cap cost and abuse: a long message or a huge history means a
     # bigger (more expensive) AI request.
@@ -62,6 +75,14 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @field_validator("openai_model", "gemini_model", "ai_reasoning_effort", mode="before")
+    @classmethod
+    def _blank_means_not_set(cls, value: object) -> object:
+        """A line such as `AI_REASONING_EFFORT=` in a .env file means 'not set'."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @property
     def database_url(self) -> URL:

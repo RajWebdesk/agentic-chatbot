@@ -40,7 +40,7 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 ### Phase 2 - Basic AI Chatbot
 **Goal:** A working chatbot before introducing commerce tools and complex agent workflows.
 
-- [ ] 2.1 Configure the AI provider and model — **DEFERRED** (2026-12-01): no OpenAI key yet. The provider code, settings and key handling are built and tested with a fake network; only choosing the model and a real call remain. Must be done before Phase 3 task 3.5 (see D-035)
+- [ ] 2.1 Configure the AI provider and model — **DEFERRED** (2026-12-01): no real AI key yet; the owner now has a free Gemini key (D-045), so real calls will use Gemini first and OpenAI later. The provider code, settings and key handling are built and tested with a fake network; only choosing the model and a real call remain. Must be done before Phase 3 task 3.5 (see D-035)
 - [x] 2.2 Securely configure the API key
 - [x] 2.3 Create a reusable AI service
 - [x] 2.4 Implement a chat API endpoint

@@ -118,6 +118,22 @@ We call Alembic through `python -m` because the plain `alembic` launcher can be 
 
 Rules: secrets (passwords, API keys, tokens) live only in ignored `.env` files. Never set `LANGSMITH_*` or `LANGCHAIN_*` variables: they switch on tracing that would send customer conversations to an outside service (D-043). Anything starting with `NEXT_PUBLIC_` is visible in the browser, so never put a secret in one.
 
+## 7a. Using a real AI (Gemini or OpenAI)
+
+By default the chat uses a fake AI. To use Gemini, add to your ignored `backend/.env` (never commit it, never paste keys into chat):
+
+```
+AI_PROVIDER=gemini
+GEMINI_API_KEY=your-key
+GEMINI_MODEL=gemini-3.5-flash-lite
+AI_MAX_OUTPUT_TOKENS=1500
+AI_REASONING_EFFORT=low
+```
+
+**Privacy:** a free AI Studio key lets Google use prompts and responses to improve its products, and humans may read them. With a free key use only test messages and the mock store, never real customer data or personal details. Real customers need a paid key from a billing-enabled Google Cloud project (then set `GEMINI_KEY_IS_PAID=true`). The backend refuses a free-tier key unless `ENVIRONMENT=development`.
+
+Check the connection with `uv run python -m scripts.check_ai` (run from `backend/`). It prints the settings in use (never the key) and sends two tiny invented test messages. Restart the backend after changing `.env`. To switch to OpenAI later, set `AI_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL`.
+
 ## 8. Troubleshooting
 
 | Problem | Likely cause and fix |

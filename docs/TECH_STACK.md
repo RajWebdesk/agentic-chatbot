@@ -30,7 +30,7 @@ What we use and why. Versions are the ones installed during Phase 1 (2026-12-01)
 
 | Area | Technology | Phase | Purpose |
 |---|---|---|---|
-| AI model access | OpenAI API (library installed; key and model not chosen yet) | 2 | Chat and embeddings (models to be chosen, D-010) |
+| AI model access | OpenAI API (supported; key and model not chosen yet) | 2 | Chat and embeddings (models to be chosen, D-010). Gemini is used first through its OpenAI-compatible endpoint (D-045) |
 | Commerce | Shopify API | 4 | First store integration |
 | Documents | PDF and DOCX text extraction libraries (to be chosen) | 5 | Knowledge base |
 | Authentication | To be decided (D-007) | 2 to 7 | Dashboard login and roles |

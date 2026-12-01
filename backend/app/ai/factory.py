@@ -5,6 +5,14 @@ from app.ai.fake import FakeAIService
 from app.ai.types import AIConfigError
 from app.config import settings
 
+# Google's OpenAI-compatible endpoint. It is fixed here, not a setting, so a typo or a
+# tampered configuration cannot send the API key to some other address.
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+
+def _secret(value) -> str:
+    return value.get_secret_value() if value is not None else ""
+
 
 def get_ai_service() -> AIService:
     """FastAPI dependency (and plain function) that returns the configured AI service."""
@@ -12,7 +20,7 @@ def get_ai_service() -> AIService:
         return FakeAIService()
 
     if settings.ai_provider == "openai":
-        if settings.openai_api_key is None or not settings.openai_api_key.get_secret_value():
+        if not _secret(settings.openai_api_key):
             raise AIConfigError("AI_PROVIDER is 'openai' but OPENAI_API_KEY is not set.")
         if not settings.openai_model:
             raise AIConfigError("AI_PROVIDER is 'openai' but OPENAI_MODEL is not set.")
@@ -21,10 +29,36 @@ def get_ai_service() -> AIService:
         from app.ai.openai_service import OpenAIService
 
         return OpenAIService(
-            api_key=settings.openai_api_key.get_secret_value(),
+            api_key=_secret(settings.openai_api_key),
             model=settings.openai_model,
             timeout_seconds=settings.ai_timeout_seconds,
             max_output_tokens=settings.ai_max_output_tokens,
+            reasoning_effort=settings.ai_reasoning_effort,
+        )
+
+    if settings.ai_provider == "gemini":
+        if not _secret(settings.gemini_api_key):
+            raise AIConfigError("AI_PROVIDER is 'gemini' but GEMINI_API_KEY is not set.")
+        if not settings.gemini_model:
+            raise AIConfigError("AI_PROVIDER is 'gemini' but GEMINI_MODEL is not set.")
+        # Privacy guard: a free-tier key lets Google read and reuse what we send, so it must
+        # never serve real customers. Outside development only a key declared paid is allowed.
+        if settings.environment != "development" and not settings.gemini_key_is_paid:
+            raise AIConfigError(
+                "A free-tier Gemini key may only be used in development. "
+                "Use a paid key and set GEMINI_KEY_IS_PAID=true."
+            )
+
+        from app.ai.openai_service import OpenAIService
+
+        return OpenAIService(
+            api_key=_secret(settings.gemini_api_key),
+            model=settings.gemini_model,
+            timeout_seconds=settings.ai_timeout_seconds,
+            max_output_tokens=settings.ai_max_output_tokens,
+            base_url=GEMINI_BASE_URL,
+            send_store_flag=False,  # OpenAI-only option; not part of Gemini's compatibility layer
+            reasoning_effort=settings.ai_reasoning_effort,
         )
 
     raise AIConfigError(f"Unknown AI provider: {settings.ai_provider!r}")

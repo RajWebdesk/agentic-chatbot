@@ -5,6 +5,7 @@ the client created here: it is never logged, returned or put in error messages.
 """
 
 import logging
+import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -46,6 +47,9 @@ def _to_openai_message(message: ChatMessage) -> dict[str, Any]:
 
 
 class OpenAIService:
+    """Talks to OpenAI, or to any provider that copies OpenAI's API (such as Gemini's
+    OpenAI-compatible endpoint), by choosing `base_url` and a few options."""
+
     def __init__(
         self,
         api_key: str,
@@ -53,13 +57,19 @@ class OpenAIService:
         timeout_seconds: float,
         max_output_tokens: int,
         client: openai.OpenAI | None = None,
+        *,
+        base_url: str | None = None,
+        send_store_flag: bool = True,
+        reasoning_effort: str | None = None,
     ) -> None:
         self.model = model
         self.max_output_tokens = max_output_tokens
+        self.send_store_flag = send_store_flag
+        self.reasoning_effort = reasoning_effort
         # `client` can be injected in tests (with a fake network). max_retries=1 keeps
         # worst-case waiting time and cost low.
         self.client = client or openai.OpenAI(
-            api_key=api_key, timeout=timeout_seconds, max_retries=1
+            api_key=api_key, base_url=base_url, timeout=timeout_seconds, max_retries=1
         )
 
     def generate_reply(self, messages: Sequence[ChatMessage]) -> str:
@@ -81,8 +91,11 @@ class OpenAIService:
             "model": self.model,
             "messages": payload,
             "max_completion_tokens": self.max_output_tokens,
-            "store": False,  # ask OpenAI not to keep these conversations for its own use
         }
+        if self.send_store_flag:
+            request["store"] = False  # ask OpenAI not to keep these conversations for its own use
+        if self.reasoning_effort:
+            request["reasoning_effort"] = self.reasoning_effort
         if tools:
             request["tools"] = [dict(tool) for tool in tools]
 
@@ -105,7 +118,15 @@ class OpenAIService:
             logger.warning("Could not connect to OpenAI")
             raise AIUnavailableError("Could not reach the AI.") from exc
         except openai.APIStatusError as exc:
-            logger.error("OpenAI returned an error (status %s)", exc.status_code)
+            # Status, error code and the NAME of the offending parameter (for example an
+            # option a provider does not support) are logged. The error message is not:
+            # it could echo customer text or credentials.
+            logger.error(
+                "AI provider returned an error (status %s, code %s, param %s)",
+                exc.status_code,
+                getattr(exc, "code", None),
+                getattr(exc, "param", None),
+            )
             raise AIUnavailableError("The AI returned an error.") from exc
         except openai.OpenAIError as exc:
             # Log only the error type: messages from some errors can echo parts of the key.
@@ -121,12 +142,18 @@ class OpenAIService:
         message = choice.message
 
         calls: list[ToolCallRequest] = []
+        used_ids: set[str] = set()
         for call in message.tool_calls or []:
             function = getattr(call, "function", None)  # other kinds of tool call are ignored
-            if function is not None and call.id and function.name:
-                calls.append(
-                    ToolCallRequest(id=call.id, name=function.name, arguments=function.arguments or "{}")
-                )
+            if function is None or not function.name:
+                continue
+            # Some compatible providers send no id, or the same id twice. Every request
+            # needs its own id, because each tool answer is matched to it.
+            call_id = call.id if call.id and call.id not in used_ids else f"call_{uuid.uuid4().hex[:12]}"
+            used_ids.add(call_id)
+            calls.append(
+                ToolCallRequest(id=call_id, name=function.name, arguments=function.arguments or "{}")
+            )
 
         text = (message.content or "").strip() or None
         if not calls and text is None:

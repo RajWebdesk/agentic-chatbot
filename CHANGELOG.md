@@ -37,6 +37,18 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 ### Changed
 - The AI now always receives the agent's instructions as the first message of each chat request.
 
+### Added (Gemini support)
+- `AI_PROVIDER=gemini` through Google's OpenAI-compatible endpoint, with `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_KEY_IS_PAID` and `AI_REASONING_EFFORT` settings, a fixed Google address, and a guard that refuses free-tier keys outside development (D-045).
+- Tool requests from providers that omit or repeat call ids now get unique ids instead of being dropped.
+- Provider error logs now include the status, error code and offending parameter name (never the provider's message).
+- 18 new tests (345 backend tests in total).
+
+### Added (real-AI setup safety)
+- `tests/conftest.py` forces the fake AI and blank keys for every test run, so your real `.env` can never make tests call a real (paid or privacy-sensitive) service.
+- `backend/scripts/check_ai.py` (`uv run python -m scripts.check_ai`): prints the settings in use (never the key), sends one harmless test message, and checks that the AI can ask for a tool without running it.
+- A blank setting line such as `AI_REASONING_EFFORT=` in `.env` now means "not set".
+- 6 new tests (351 backend tests in total).
+
 ## [Phase 2 complete] - 2026-12-01 - Basic AI Chatbot (real OpenAI key and model deferred, D-035)
 
 ### Added
