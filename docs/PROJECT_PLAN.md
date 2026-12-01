@@ -244,7 +244,7 @@ Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10, completed in seq
 |---|---|---|---|
 | 1 | Project Foundation | Done (2026-12-01) | Local app, frontend/backend connection, and DB verified |
 | 2 | Basic AI Chatbot | Done (2026-12-01), task 2.1 deferred | Chat and persisted history work (verified with the fake AI) |
-| 3 | Central AI Agent and Tool System | Not started | Agent can safely select and execute tools |
+| 3 | Central AI Agent and Tool System | In progress | Agent can safely select and execute tools |
 | 4 | Shopify Integration | Not started | Real store product data retrieved accurately |
 | 5 | Knowledge Base and RAG | Not started | Project documents retrieved and used with sources |
 | 6 | Multi-Project and Tenant Isolation | Not started | Projects remain isolated across data and tools |
