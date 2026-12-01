@@ -46,6 +46,13 @@ One central AI platform serves many businesses ("projects"). Each project has it
 
 Flow of `POST /api/chat`: validate the request, read recent history for the current project, release the database connection, call the AI, then save both messages in one transaction. If the AI fails nothing is saved and the user gets a generic error (504 timeout, 503 otherwise). Interactive docs: <http://localhost:8000/docs>.
 
+### Store adapter and tool shapes (Phase 3, Step A built)
+
+- `app/commerce/adapter.py`: the `CommerceAdapter` contract (search, product details, inventory). The mock store implements it now; Shopify will in Phase 4.
+- `app/commerce/factory.py`: `get_commerce_adapter(project_id)` returns the adapter for that project only, or refuses if the project has no store.
+- `app/tools/schemas.py`: what the AI may send each tool (no project field, unknown fields refused) and the `ToolResult` it gets back (data or a coded safe error).
+- The registry, validation, agent loop and wiring into `/api/chat` come in the next Phase 3 steps; nothing in the chat flow uses these yet.
+
 ### Request flow today
 
 1. The browser loads the page from the frontend.

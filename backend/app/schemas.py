@@ -7,20 +7,13 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 
 from app.config import settings
-
-def _reject_nul(value: str) -> str:
-    # PostgreSQL cannot store the NUL character. Refuse it here (a clean 422) instead
-    # of failing later with a 500 error after the AI has already been paid for.
-    if "\x00" in value:
-        raise ValueError("Message contains an unsupported character")
-    return value
-
+from app.validators import reject_nul
 
 # Leading/trailing spaces are removed, and the message must contain something.
 UserMessageText = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=settings.max_message_chars),
-    AfterValidator(_reject_nul),
+    AfterValidator(reject_nul),
 ]
 
 

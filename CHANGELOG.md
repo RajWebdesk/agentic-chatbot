@@ -2,6 +2,14 @@
 
 Important changes to the project, newest first. Format loosely follows "Keep a Changelog".
 
+## [Unreleased] - Phase 3: Central AI Agent and Tool System (in progress)
+
+### Added
+- Common store shapes and a `CommerceAdapter` contract (`backend/app/commerce/`), a mock store with a 13-product rupee catalogue (sizes, colours, out-of-stock variants, a sold-out product, deliberate prompt-injection test text), and a per-project adapter lookup that refuses projects with no store.
+- Tool argument and result shapes (`backend/app/tools/schemas.py`) for `search_products`, `get_product_details`, `check_inventory` and `search_knowledge`, with input limits and no way for the AI to name a project.
+- Shared input check `app/validators.py` (NUL characters).
+- 84 new tests (150 backend tests in total).
+
 ## [Phase 2 complete] - 2026-12-01 - Basic AI Chatbot (real OpenAI key and model deferred, D-035)
 
 ### Added

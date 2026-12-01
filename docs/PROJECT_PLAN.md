@@ -58,7 +58,7 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 **Goal:** Turn the chatbot into an agent that decides when it needs tools and uses their results.
 
 - [ ] 3.1 Define the central agent's instructions and boundaries
-- [ ] 3.2 Define tool schemas and input/output formats
+- [x] 3.2 Define tool schemas and input/output formats
 - [ ] 3.3 Create a tool registry
 - [ ] 3.4 Implement backend tool execution and validation
 - [ ] 3.5 Connect AI tool calling
