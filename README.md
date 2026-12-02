@@ -29,6 +29,7 @@ See [docs/DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md) for full setup. In sh
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the parts fit together |
 | [TECH_STACK.md](docs/TECH_STACK.md) | Technologies and why |
 | [DEVELOPMENT_GUIDE.md](docs/DEVELOPMENT_GUIDE.md) | Setup, commands, troubleshooting |
+| [HANDOFF.md](docs/HANDOFF.md) | Current state, blockers, next steps, rules (read this first when picking up the work) |
 
 ## Status
 
