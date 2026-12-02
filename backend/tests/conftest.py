@@ -16,4 +16,5 @@ os.environ["GEMINI_API_KEY"] = ""
 os.environ["GEMINI_MODEL"] = ""
 os.environ["GEMINI_KEY_IS_PAID"] = "false"
 os.environ["AI_REASONING_EFFORT"] = ""
+os.environ["TOKEN_ENCRYPTION_KEY"] = ""  # tests make their own throwaway keys
 os.environ["ENVIRONMENT"] = "development"

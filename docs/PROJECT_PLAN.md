@@ -79,7 +79,7 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 - [ ] 4.1 Research Shopify API requirements and supported access
 - [ ] 4.2 Set up a development/test Shopify store
 - [ ] 4.3 Implement the store authorization/connection flow
-- [ ] 4.4 Store credentials securely
+- [x] 4.4 Store credentials securely (encrypted `store_connections`, D-051)
 - [ ] 4.5 Build a Shopify API client
 - [ ] 4.6 Implement a Shopify adapter using the common integration interface
 - [ ] 4.7 Implement product search
@@ -244,8 +244,8 @@ Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10, completed in seq
 |---|---|---|---|
 | 1 | Project Foundation | Done (2026-12-01) | Local app, frontend/backend connection, and DB verified |
 | 2 | Basic AI Chatbot | Done (2026-12-01); task 2.1 completed 2026-12-02 | Chat and persisted history work (verified with the fake AI) |
-| 3 | Central AI Agent and Tool System | Done (2026-12-02), pending commit | Agent can safely select and execute tools |
-| 4 | Shopify Integration | Not started | Real store product data retrieved accurately |
+| 3 | Central AI Agent and Tool System | Done (2026-12-02); committed and pushed | Agent can safely select and execute tools |
+| 4 | Shopify Integration | In progress | Real store product data retrieved accurately |
 | 5 | Knowledge Base and RAG | Not started | Project documents retrieved and used with sources |
 | 6 | Multi-Project and Tenant Isolation | Not started | Projects remain isolated across data and tools |
 | 7 | Dashboard and Project Management | Not started | Owners/admins can manage projects and settings |

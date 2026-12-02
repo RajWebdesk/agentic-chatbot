@@ -60,6 +60,13 @@ Flow of `POST /api/chat`: validate the request, read recent history for the curr
 - `app/agent/prompts.py`: the agent's instructions (what it may do, honesty and safety rules, language).
 - **`/api/chat` now uses all of this:** it reads recent history, builds the trusted tool context from the resolved project, runs the agent loop, and then saves the user message, the reply and one `tool_calls` row per tool request in a single transaction. With the fake AI (no key) the chat works but never uses tools; a real model is connected in Phase 3, Step F.
 
+### Store connections (Phase 4, token storage built)
+
+- `app/models.py` `StoreConnection` / table `store_connections`: which shop a project uses, with the access token stored only in encrypted form. One store per project and one project per shop; the shop address must be exactly `<name>.myshopify.com` (checked in code and by the database).
+- `app/security/crypto.py`: seals and opens tokens with the key from `TOKEN_ENCRYPTION_KEY`, binding each token to its project, platform and shop.
+- `app/stores/connections.py`: `save_store_connection`, `load_store_credentials` (only for the project the backend resolved) and `disable_store_connection`.
+- The Shopify client and adapter that will use these credentials come next in Phase 4.
+
 ### Request flow today
 
 1. The browser loads the page from the frontend.

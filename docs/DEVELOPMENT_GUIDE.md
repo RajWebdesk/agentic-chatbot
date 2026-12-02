@@ -147,6 +147,19 @@ uv run python -m evals.run_eval --only normal-black-shoes   # chosen cases
 
 Reports are written to `backend/evals/results/` (Git-ignored). A FAIL means a hard rule broke; a REVIEW means a person should read the answer. Run it after any change to the prompt, the tools or the model, and read the answers of any FAIL or REVIEW before deciding whether the AI or the check is wrong. It is not part of `pytest`: it is slow, depends on a real model and varies between runs.
 
+## 7c. Connecting a store (Phase 4)
+
+Store access tokens are encrypted before they are saved. One-time setup, from `backend/`:
+
+```powershell
+uv run python -m scripts.make_encryption_key --write   # adds TOKEN_ENCRYPTION_KEY to backend/.env (not shown)
+uv run python -m scripts.connect_store --domain your-store.myshopify.com   # asks for the token at a hidden prompt
+uv run python -m scripts.connect_store --status        # shows whether the token opens correctly (never the token)
+uv run python -m scripts.connect_store --disconnect    # switches the connection off
+```
+
+**Back up `backend/.env` somewhere private.** Without `TOKEN_ENCRYPTION_KEY`, saved tokens cannot be opened and must be entered again. Never paste a token into a chat or a command line. Connect only a development store while the AI key is a free-tier key.
+
 ## 8. Troubleshooting
 
 | Problem | Likely cause and fix |

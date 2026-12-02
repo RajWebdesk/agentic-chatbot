@@ -61,6 +61,14 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 - Prompt rule: answer in the language of the customer's latest message and never switch.
 - 39 new tests (394 backend tests in total).
 
+### Added (Phase 4: store token storage)
+- Migration `0004`: `store_connections` table with database rules (shop address format, one store per project, one project per shop).
+- Token encryption (`backend/app/security/crypto.py`, Fernet) that binds each sealed token to its project, platform and shop.
+- Saving and loading store connections (`backend/app/stores/connections.py`) with strict address and token checks.
+- Scripts `make_encryption_key` and `connect_store`; setting `TOKEN_ENCRYPTION_KEY`.
+- Library `cryptography`.
+- 82 new tests (476 backend tests in total).
+
 ## [Phase 2 complete] - 2026-12-01 - Basic AI Chatbot (real OpenAI key and model deferred, D-035)
 
 ### Added

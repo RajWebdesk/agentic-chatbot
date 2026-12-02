@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
+    "cryptography>=51.0.0",
     "fastapi>=0.165.0",
     "langgraph>=1.2.25",
     "openai>=3.60.0",

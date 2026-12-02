@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     # support it.
     ai_reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
 
+    # Key that seals store access tokens before they are saved in the database (Fernet).
+    # Create one with: uv run python -m scripts.make_encryption_key --write
+    # LOSING IT means saved store tokens can no longer be opened (they would have to be
+    # entered again), so keep a backup of backend/.env somewhere private.
+    token_encryption_key: SecretStr | None = None
+
     # Chat limits. They cap cost and abuse: a long message or a huge history means a
     # bigger (more expensive) AI request.
     max_message_chars: int = 2000  # NOTE: also used when the request schema is defined
@@ -76,7 +82,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    @field_validator("openai_model", "gemini_model", "ai_reasoning_effort", mode="before")
+    @field_validator(
+        "openai_model", "gemini_model", "ai_reasoning_effort", "token_encryption_key", mode="before"
+    )
     @classmethod
     def _blank_means_not_set(cls, value: object) -> object:
         """A line such as `AI_REASONING_EFFORT=` in a .env file means 'not set'."""

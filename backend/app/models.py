@@ -158,3 +158,48 @@ class ToolCall(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+# A Shopify store address: lower-case letters, digits and hyphens, then ".myshopify.com".
+# It is used to build request URLs, so it is checked here, in the application, AND by the
+# database. Custom domains, paths, ports and look-alikes (x.myshopify.com.evil.com) fail.
+SHOPIFY_DOMAIN_PATTERN = r"^[a-z0-9][a-z0-9-]*\.myshopify\.com$"
+
+
+class StoreConnection(Base):
+    """How one project reaches its online store. The access token is stored ENCRYPTED
+    (see app/security/crypto.py); the plain token never touches the database."""
+
+    __tablename__ = "store_connections"
+    __table_args__ = (
+        # One store per project, and one project per store: the same shop can never feed two
+        # businesses, so one business can never read another's catalogue.
+        UniqueConstraint("project_id", name="uq_store_connections_project"),
+        UniqueConstraint("platform", "shop_domain", name="uq_store_connections_platform_shop"),
+        CheckConstraint("platform IN ('shopify')", name="ck_store_connections_platform"),
+        CheckConstraint("status IN ('active', 'disabled')", name="ck_store_connections_status"),
+        CheckConstraint(
+            f"platform <> 'shopify' OR shop_domain ~ '{SHOPIFY_DOMAIN_PATTERN}'",
+            name="ck_store_connections_shopify_domain",
+        ),
+        CheckConstraint("key_version >= 1", name="ck_store_connections_key_version"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=func.gen_random_uuid()
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"))
+    platform: Mapped[str] = mapped_column(String(20))
+    shop_domain: Mapped[str] = mapped_column(String(255))
+    # What kind of credential this is, for example "storefront_private" (D-049).
+    token_kind: Mapped[str] = mapped_column(String(30))
+    encrypted_token: Mapped[str] = mapped_column(Text)
+    # Which encryption key sealed the token, so keys can be rotated later.
+    key_version: Mapped[int] = mapped_column(Integer, server_default="1")
+    status: Mapped[str] = mapped_column(String(20), server_default="active")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
