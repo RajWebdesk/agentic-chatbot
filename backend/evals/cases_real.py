@@ -1,7 +1,12 @@
 """Evaluation cases for the REAL development store (Phase 4, task 4.11).
 
-Written from what the store held on 2026-12-02: Shopify's SAMPLE catalogue (15 products), checked
-by live queries. If the store's products change, these expectations must be updated. Facts used:
+Written from what the dev store held on 2026-12-02: Shopify's SAMPLE catalogue (15 products), checked
+by live queries. The first dev store (agentic-chatbot-dev) was replaced the same day by a second one
+(sneak-vt2kztpt) because Shopify rejected the first store's private token (see DECISIONS.md); both hold
+the same sample products at the same prices. The second store's currency was USD when first connected
+and INR a little later, so check the store's currency before trusting the amounts below (the checks
+only recognise rupee amounts: a "$600" answer would not be price-checked). If the store's products or
+currency change, these expectations must be updated. Facts used:
 
   * The Collection Snowboard: Hydrogen  Rs 600        in stock   (the cheapest snowboard)
   * The Multi-managed Snowboard         Rs 629.95     in stock
