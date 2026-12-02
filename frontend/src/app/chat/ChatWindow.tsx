@@ -151,7 +151,8 @@ export default function ChatWindow() {
       </header>
 
       <p className={styles.notice}>
-        Early preview: the assistant cannot yet look up products, prices, stock or orders.
+        Early preview: the assistant can look up products, prices and stock. It cannot yet look up
+        orders or manage carts.
       </p>
 
       <div className={styles.messages} role="log" aria-live="polite" aria-label="Conversation">

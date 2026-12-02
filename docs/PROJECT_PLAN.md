@@ -77,8 +77,8 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 **Goal:** Connect to a real Shopify store and replace commerce mock data with API data.
 
 - [x] 4.1 Research Shopify API requirements and supported access (D-048, D-053)
-- [x] 4.2 Set up a development/test Shopify store (agentic-chatbot-dev, by the owner)
-- [ ] 4.3 Implement the store authorization/connection flow
+- [x] 4.2 Set up a development/test Shopify store (by the owner: agentic-chatbot-dev, replaced on 2026-12-02 by sneak-vt2kztpt, D-055)
+- [ ] 4.3 Implement the store authorization/connection flow (deferred to Phase 7 with the merchant dashboard, D-049; until then a store is connected with `scripts/connect_store`)
 - [x] 4.4 Store credentials securely (encrypted `store_connections`, D-051)
 - [x] 4.5 Build a Shopify API client (verified live on the dev store, D-053)
 - [x] 4.6 Implement a Shopify adapter using the common integration interface (verified live on the dev store, D-053)
@@ -86,7 +86,7 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 - [x] 4.8 Implement product details and variants (verified live on the dev store, D-053)
 - [x] 4.9 Implement inventory/availability checks where supported (verified live on the dev store, D-053)
 - [x] 4.10 Connect Shopify functions to the agent tools (factory prefers the connected store; checked end to end, D-053)
-- [ ] 4.11 Add integration and failure tests (offline end-to-end and failure tests done; real-store re-run waits for a fresh Shopify token, D-054)
+- [ ] 4.11 Add integration and failure tests (offline end-to-end and failure tests done; the live real-store evaluation is only partly re-run: the Gemini free daily quota ran out at case 32 of 72, so the cases after it, including the four fixes not yet seen live, still need a run, D-054, D-055, D-056)
 
 **Deliverables:** Shopify connection, secure credential handling, adapter, real product search/details, normalized API responses.
 **Completion criteria:** The chatbot retrieves accurate products and details from a connected test store and handles API errors safely.
@@ -94,18 +94,18 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 ### Phase 5 - Knowledge Base and RAG
 **Goal:** Each business uploads its own documents and the chatbot answers from them.
 
-- [ ] 5.1 Create document upload API and UI
-- [ ] 5.2 Validate file type, size and upload permissions
-- [ ] 5.3 Extract text from PDFs
-- [ ] 5.4 Extract text from DOCX files
-- [ ] 5.5 Support plain text and define supported formats
-- [ ] 5.6 Chunk extracted text
-- [ ] 5.7 Generate embeddings
-- [ ] 5.8 Store embeddings and metadata in PostgreSQL/pgvector
-- [ ] 5.9 Implement project-scoped semantic search
-- [ ] 5.10 Connect knowledge search to the agent
-- [ ] 5.11 Return source references where appropriate
-- [ ] 5.12 Test retrieval relevance and project separation
+- [x] 5.1 Create document upload API and UI (`POST/GET/DELETE /api/knowledge/documents`, page `/knowledge`; development-only until login, D-057)
+- [x] 5.2 Validate file type, size and upload permissions (type by extension AND first bytes, 10 MB, names cleaned; real upload permissions arrive with login in Phase 7, until then the endpoints are development-only)
+- [x] 5.3 Extract text from PDFs (`pypdf`; scanned/image-only and password-protected PDFs are refused with a clear message)
+- [x] 5.4 Extract text from DOCX files (Python's own zip and XML tools; no extra package)
+- [x] 5.5 Support plain text and define supported formats (.txt, .pdf, .docx)
+- [x] 5.6 Chunk extracted text (about 800 characters, 100 overlap, headings start new pieces)
+- [x] 5.7 Generate embeddings (`gemini-embedding-001`, 768 numbers; checked live)
+- [x] 5.8 Store embeddings and metadata in PostgreSQL/pgvector (migration 0005)
+- [x] 5.9 Implement project-scoped semantic search (filtered by project inside the SQL query)
+- [ ] 5.10 Connect knowledge search to the agent (built and tested through the `search_knowledge` tool and the factory; the live chat answering from an uploaded document has NOT been seen yet because the Gemini chat quota ran out)
+- [x] 5.11 Return source references where appropriate (each piece is labelled 'Document > Heading'; the tool tells the AI to name it)
+- [ ] 5.12 Test retrieval relevance and project separation (separation fully tested; relevance measured on ONE small document only, so the 0.60 cut-off needs re-measuring with real documents)
 
 **Deliverables:** Document upload/processing, chunking, embedding storage, semantic retrieval, agent integration, source references.
 **Completion criteria:** A business uploads its policies/FAQs and gets grounded answers. Retrieval never returns another project's documents.

@@ -169,7 +169,9 @@ uv run python -m scripts.check_store --query shoes
 
 Set `COMMERCE_USE_REAL_STORE=false` in `backend/.env` to force the built-in fake store (development only). After `--from-env` has stored the token encrypted, delete `SHOPIFY_STOREFRONT_ACCESS_TOKEN` from `backend/.env`: a second plain-text copy only adds risk.
 
-If `check_store` suddenly reports `ACCESS_DENIED` (HTTP 403) for a token that used to work, the token was revoked or rotated on Shopify's side, or the Headless storefront or its permissions changed. Copy the current private token from Sales channels > Headless, put it in `backend/.env` as `SHOPIFY_STOREFRONT_ACCESS_TOKEN`, and run `connect_store --from-env --erase-from-env`.
+If `check_store` suddenly reports `ACCESS_DENIED` (HTTP 403) for a token that used to work, the token was revoked or rotated on Shopify's side, or the Headless storefront or its permissions changed. Copy the current private token from Sales channels > Headless, put it in `backend/.env` as `SHOPIFY_STOREFRONT_ACCESS_TOKEN`, and run `connect_store --from-env --erase-from-env`. If the token matches the admin, the permissions are on and the public token still works but the private one is refused, the store itself may be in a bad state: on 2026-12-02 a brand-new dev store with a new Headless storefront worked immediately (D-055). The text "Online Store channel is locked" in a token-less answer is normal for dev stores.
+
+The free Gemini key has small daily limits (500 requests for `gemini-3.5-flash-lite`, 20 for `gemini-3.5-flash`). A long evaluation can use the whole day's quota and the chat then answers "busy" until it resets (about a day); run evaluations in small batches with `--delay`, and not while you are chatting (D-056).
 
 The evaluation set (section 7b) uses the fake store by default; `--repeat 3` runs each case three times because the AI varies; `--store real` runs it against the connected store, where the shoe and shirt expectations will not match until the store holds matching products.
 
@@ -190,3 +192,12 @@ The evaluation set (section 7b) uses the fake store by default; `--repeat 3` run
 ## 9. Workflow for every task
 
 Plan, design, implement a small part, test, review, document, commit, checkpoint (see `PROJECT_PLAN.md`, section 5). Record decisions in `DECISIONS.md`, tick tasks in `PROJECT_PLAN.md`, and add notable changes to `CHANGELOG.md`.
+
+## Knowledge base (Phase 5)
+
+Start the backend and frontend as usual, then open `http://localhost:3000/knowledge` to upload `.txt`, `.pdf` (text layer only) or `.docx` files up to 10 MB. It works only while `ENVIRONMENT=development` (there is no login yet). Uploaded text is sent to the AI provider to be embedded: on the free Gemini key use test documents only. Original files are kept in `backend/uploads/knowledge/` (Git-ignored). The chat answers policy questions from a project's uploaded documents; with none uploaded it falls back to the invented demo policies (development, no real store) or says it has no information.
+
+- Delete a document from the page (its searchable pieces and file go with it).
+- If an upload says "The assistant is busy", the embeddings quota (100 per minute on the free tier) or the daily chat quota is used up; wait and retry. A failed upload saves nothing.
+- Settings are `KNOWLEDGE_*` in `config.py` (limits, chunk size, similarity cut-off). Changing the embedding model means existing documents must be re-embedded (scores are not comparable between models).
+- Tests: `uv run python -m pytest tests/test_knowledge_ingest.py tests/test_knowledge_store.py tests/test_knowledge_api.py -q`.

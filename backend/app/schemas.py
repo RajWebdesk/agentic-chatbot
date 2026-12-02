@@ -43,3 +43,22 @@ class ChatResponse(BaseModel):
 class ConversationMessages(BaseModel):
     conversation_id: uuid.UUID
     messages: list[MessageOut]
+
+
+class KnowledgeDocumentOut(BaseModel):
+    """A knowledge document as shown to the business. No file paths, hashes or storage keys."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    filename: str
+    title: str
+    kind: Literal["txt", "pdf", "docx"]
+    size_bytes: int
+    status: Literal["processing", "ready", "failed"]
+    chunk_count: int
+    created_at: datetime
+
+
+class KnowledgeDocumentList(BaseModel):
+    documents: list[KnowledgeDocumentOut]

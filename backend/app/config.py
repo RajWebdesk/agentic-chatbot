@@ -83,6 +83,32 @@ class Settings(BaseSettings):
     # fake store (tests do this, so they never touch your real store connection).
     commerce_use_real_store: bool = True
 
+    # Knowledge base documents (Phase 5). Limits keep one upload from using unbounded memory,
+    # time or embedding cost. Chunks are small because policies and FAQs are short.
+    knowledge_max_file_bytes: int = 10_000_000  # 10 MB per uploaded file
+    knowledge_max_text_chars: int = 1_000_000  # extracted text per document (a zip bomb guard too)
+    knowledge_max_pages: int = 200  # PDF pages
+    # Embeddings (turning text into numbers for meaning-based search). Blank means "the default
+    # for the chosen AI provider": gemini-embedding-001 for Gemini, text-embedding-3-small for OpenAI.
+    # Both are asked for exactly 768 numbers (the database column size), D-057.
+    knowledge_embedding_model: str | None = None
+    knowledge_embedding_batch_size: int = 50  # pieces sent to the provider in one request
+    knowledge_search_limit: int = 4  # most pieces handed to the AI for one question
+    # Pieces less similar to the question than this are not returned (0 to 1). Measured on
+    # 2026-12-02 with gemini-embedding-001 on one 3-piece document: relevant questions scored
+    # 0.62 to 0.79, off-topic ones 0.45 to 0.62, so 0.60 (D-057). Re-measure with real documents
+    # and when the embedding model changes (scores are NOT comparable between models).
+    knowledge_min_similarity: float = 0.60
+    # Where original uploaded files are kept (Git-ignored: `uploads/`). Phase 10 can swap this
+    # for cloud storage behind the same small interface.
+    knowledge_storage_dir: Path = BACKEND_DIR / "uploads" / "knowledge"
+    # Serve a project's uploaded documents. Tests turn this off so they never depend on
+    # whatever documents your development database holds.
+    knowledge_use_uploaded_documents: bool = True
+    knowledge_chunk_chars: int = 800  # target size of one searchable piece
+    knowledge_chunk_overlap_chars: int = 100  # repeated from the previous piece, to keep context
+    knowledge_max_chunks_per_document: int = 2000
+
     # Agent loop limits (Phase 3). They cap cost and stop a confused AI from looping.
     agent_max_tool_rounds: int = 4  # times the AI may ask for tools in one customer message
     agent_max_calls_per_round: int = 4  # tools it may request at once
@@ -94,7 +120,12 @@ class Settings(BaseSettings):
     )
 
     @field_validator(
-        "openai_model", "gemini_model", "ai_reasoning_effort", "token_encryption_key", mode="before"
+        "openai_model",
+        "gemini_model",
+        "ai_reasoning_effort",
+        "token_encryption_key",
+        "knowledge_embedding_model",
+        mode="before",
     )
     @classmethod
     def _blank_means_not_set(cls, value: object) -> object:

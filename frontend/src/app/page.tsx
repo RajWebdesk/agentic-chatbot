@@ -10,6 +10,9 @@ export default function Home() {
       <p>
         <Link href="/chat">Open the chat</Link>
       </p>
+      <p>
+        <Link href="/knowledge">Manage the knowledge base (development only)</Link>
+      </p>
     </main>
   );
 }

@@ -93,6 +93,23 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 - `connect_store --erase-from-env` removes the plain-text token line after saving it encrypted.
 - 692 backend tests in total.
 
+### Changed / Added (Phase 4: live store, evaluation checker, housekeeping)
+- Connected a new Shopify development store (`sneak-vt2kztpt`) after the first one's private token was rejected for reasons inside Shopify (D-055). `check_store` passes and the chat lists real products with working links.
+- Evaluation checker (`backend/evals/checks.py`): dollar amounts (`$`, `USD`) are recognised as prices, and a new FAIL check `grounded_currency` catches a correct number shown in the wrong currency. 9 new harness tests (D-056).
+- `evals/cases_real.py` header now describes the new store and the currency caveat.
+- Chat page banner (`frontend/src/app/chat/ChatWindow.tsx`) no longer says the assistant cannot look up products.
+- `.claude/launch.json` lets the app start the backend and frontend as preview servers.
+- Known: the free Gemini key's daily quota (500 requests for `gemini-3.5-flash-lite`, 20 for `gemini-3.5-flash`) stopped the live real-store evaluation at case 32 of 72; task 4.11 stays open until the rest is run (D-056).
+
+### Added (Phase 5: knowledge base and RAG)
+- Document pipeline (`backend/app/knowledge/`): `documents.py` (checks an upload, reads TXT, PDF via `pypdf`, DOCX via the standard library, cleans the text), `chunking.py` (heading-aware pieces with overlap), `embeddings.py` (Gemini or OpenAI embeddings of 768 numbers, plus a fake for tests), `storage.py` (original files, path-safe), `service.py` (all-or-nothing ingest, list, delete), `pgvector_kb.py` (project-scoped meaning search with source labels).
+- Migration `0005`: tables `knowledge_documents` and `knowledge_chunks` (`vector(768)`), with a composite foreign key that keeps every piece in its document's project. `app/db_types.py` adds the vector column type.
+- API `POST/GET/DELETE /api/knowledge/documents` (development-only for now) and the page `/knowledge` to upload, list and delete documents; a link from the status page.
+- A project with uploaded documents is now answered from them (`knowledge/factory.py`).
+- New settings `KNOWLEDGE_*` (limits, chunk size, embedding model, similarity cut-off 0.60, storage folder, `KNOWLEDGE_USE_UPLOADED_DOCUMENTS`).
+- New dependency: `pypdf` 7.2.0. 149 new tests (850 backend tests in total).
+- Fixed along the way: Hindi file names, `limit=0`, and Gemini embeddings responses with a missing index (D-057).
+
 ## [Phase 2 complete] - 2026-12-01 - Basic AI Chatbot (real OpenAI key and model deferred, D-035)
 
 ### Added

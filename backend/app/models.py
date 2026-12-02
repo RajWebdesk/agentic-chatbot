@@ -27,6 +27,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
+from app.db_types import Vector
 
 # TEMPORARY (until Phase 6): every chat belongs to this single built-in project.
 # The migration that creates the `projects` table inserts it. Phase 6 replaces this
@@ -201,5 +202,92 @@ class StoreConnection(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+# The number of values in one embedding. The column size is fixed in the database, so it must
+# match what the embedding model returns (we ask Gemini for exactly this many, D-057).
+EMBEDDING_DIMENSIONS = 768
+
+KNOWLEDGE_DOCUMENT_KINDS = ("txt", "pdf", "docx")
+KNOWLEDGE_DOCUMENT_STATUSES = ("processing", "ready", "failed")
+
+
+class KnowledgeDocument(Base):
+    """A file a business uploaded to teach the assistant (policies, FAQs, guides)."""
+
+    __tablename__ = "knowledge_documents"
+    __table_args__ = (
+        # Lets `knowledge_chunks` point at (id, project_id) together, so a piece of text can
+        # never belong to a different project than its document.
+        UniqueConstraint("id", "project_id", name="uq_knowledge_documents_id_project"),
+        # The same file content cannot be uploaded twice into one project.
+        UniqueConstraint("project_id", "content_sha256", name="uq_knowledge_documents_project_content"),
+        CheckConstraint("kind IN ('txt', 'pdf', 'docx')", name="ck_knowledge_documents_kind"),
+        CheckConstraint(
+            "status IN ('processing', 'ready', 'failed')", name="ck_knowledge_documents_status"
+        ),
+        CheckConstraint("size_bytes >= 0", name="ck_knowledge_documents_size"),
+        CheckConstraint("chunk_count >= 0", name="ck_knowledge_documents_chunk_count"),
+        Index("ix_knowledge_documents_project_created", "project_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, server_default=func.gen_random_uuid()
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"))
+    filename: Mapped[str] = mapped_column(String(120))  # cleaned name, never a path
+    title: Mapped[str] = mapped_column(String(200))  # shown in source references
+    kind: Mapped[str] = mapped_column(String(10))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), server_default="processing")
+    # Set when status is 'failed': a stable code and a message that is safe to show.
+    error_code: Mapped[str | None] = mapped_column(String(40))
+    error_message: Mapped[str | None] = mapped_column(String(300))
+    chunk_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    # Which model made the embeddings, so documents can be re-processed after a model change.
+    embedding_model: Mapped[str | None] = mapped_column(String(100))
+    # Where the original file is kept (a key inside the storage folder, never a full path).
+    storage_key: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class KnowledgeChunk(Base):
+    """One searchable piece of a document, with its embedding."""
+
+    __tablename__ = "knowledge_chunks"
+    __table_args__ = (
+        # Composite foreign key: the chunk's project must be its document's project.
+        # Deleting a document deletes its chunks.
+        ForeignKeyConstraint(
+            ["document_id", "project_id"],
+            ["knowledge_documents.id", "knowledge_documents.project_id"],
+            ondelete="CASCADE",
+            name="fk_knowledge_chunks_document_project",
+        ),
+        UniqueConstraint("document_id", "chunk_index", name="uq_knowledge_chunks_document_index"),
+        CheckConstraint("chunk_index >= 0", name="ck_knowledge_chunks_index"),
+        # Every search filters by project first. No vector index yet: exact search inside one
+        # project is fast at this size and always correct (an approximate index can return too
+        # few rows when combined with a project filter).
+        Index("ix_knowledge_chunks_project_document", "project_id", "document_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    document_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    chunk_index: Mapped[int] = mapped_column(Integer)
+    heading: Mapped[str | None] = mapped_column(String(200))
+    content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
+    embedding_model: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

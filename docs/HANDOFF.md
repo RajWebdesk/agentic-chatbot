@@ -1,7 +1,7 @@
 # Handoff - Central AI Commerce Assistant Platform
 
-Snapshot taken **2026-12-02**. Read this first, then `PROJECT_SCOPE.md` and `PROJECT_PLAN.md` (the
-master references), then `DECISIONS.md` (every decision and its reason, D-001 to D-054).
+Snapshot taken **2026-12-02** (updated after the Shopify store swap and the Gemini quota stop). Read this first, then `PROJECT_SCOPE.md` and `PROJECT_PLAN.md` (the
+master references), then `DECISIONS.md` (every decision and its reason, D-001 to D-057).
 Nothing in this file is a secret: no keys, tokens or passwords appear here.
 
 ## 1. What this is
@@ -17,48 +17,42 @@ before making them (see section 9).
 
 | Item | State |
 |---|---|
-| Repository | `https://github.com/RajWebdesk/agentic-chatbot` (private). `main` is in sync with the local copy at commit `614a1d7`; the working tree was clean when this was written |
+| Repository | `https://github.com/RajWebdesk/agentic-chatbot` (private). Uncommitted work at this snapshot: evaluation checker fix and tests, `cases_real.py` header, chat banner, docs, `.claude/launch.json`. The owner commits and pushes |
 | Phases 1, 2, 3 | **Done** (foundation, basic chatbot, agent and tools) |
-| Phase 4 (Shopify) | **In progress**: everything is built; two plan items are open (see below) |
-| Phases 5 to 10 | Not started |
-| Tests | 692 backend tests pass (`uv run python -m pytest -q`). Frontend lint and type check were clean at the last check |
-| Database | PostgreSQL 16 + pgvector in Docker (`agentic-chatbot-db`), migrations at **0004** |
-| AI | `AI_PROVIDER=gemini`, model `gemini-3.5-flash-lite`, **free-tier key: test data only** (D-045) |
-| Shopify | Dev store `agentic-chatbot-dev.myshopify.com` is connected (token stored encrypted), but see section 3 |
+| Phase 4 (Shopify) | **Working, not formally closed**: everything is built and the chat shows real products; two plan items are open (see below) |
+| Phase 5 (knowledge base, RAG) | **Built and tested offline, not formally closed**: upload, extract, chunk, embed, store, search and the `/knowledge` page work; two plan items are open (5.10 live chat answer, 5.12 relevance on real documents). See section 5b |
+| Phases 6 to 10 | Not started |
+| Tests | 850 backend tests pass (`uv run python -m pytest -q`); frontend lint and type check are clean |
+| Database | PostgreSQL 16 + pgvector in Docker (`agentic-chatbot-db`), migrations at **0005**. Docker Desktop must be running or the chat fails with "could not reach the server" |
+| AI | `AI_PROVIDER=gemini`, model `gemini-3.5-flash-lite`, **free-tier key: test data only** (D-045). **The free daily quota (500 requests) was used up on 2026-12-02**; it resets about 14 hours later (section 3) |
+| Shopify | Dev store **`sneak-vt2kztpt.myshopify.com`** is connected (token stored encrypted) and works: `check_store` passes and the chat lists real snowboards. The first store was replaced (D-055). Its currency reads INR now (it read USD when first connected) |
 
-Open Phase 4 items: **4.3** (the merchant "Install app" flow, deliberately deferred to Phase 7,
-D-049) and **4.11** (offline integration and failure tests are done; the live real-store
-evaluation re-run is blocked, see below).
+Open Phase 4 items: **4.3** (the merchant "Install app" flow, deliberately deferred to Phase 7, D-049)
+and **4.11** (offline tests are done; the live real-store evaluation stopped at case 32 of 72 when the
+Gemini quota ran out, section 3).
 
-## 3. The one active blocker: Shopify rejects the store token
+## 3. The one active blocker: the free Gemini daily quota
 
-- Symptom: `uv run python -m scripts.check_store` fails with `Shopify rejected our credentials
-  (status 403)`; Shopify answers `ACCESS_DENIED`. It worked at about 17:06 on 2026-12-02 and
-  failed from about 17:15.
-- What was ruled out: removing the plain-text token line from `backend/.env` is **not** the
-  cause (the app reads the token from the encrypted database copy, never from that line; the
-  check passed and a full evaluation ran after the removal). The token in `.env` and the stored
-  one were compared by fingerprint and were **identical**, so Shopify rejects the exact string it
-  accepted before. The owner said they "refreshed" the token, but `.env` still held the old value
-  at the last check.
-- Likely causes (on Shopify's side): the Headless private token was rotated or regenerated, the
-  storefront was recreated or deleted, the Headless channel was reinstalled, or its Storefront
-  API permissions or status changed.
-- To resolve: in the store admin open **Sales channels > Headless > the storefront**, check the
-  private token, and compare its start and end with the value in `backend/.env`.
-  1. If it differs: put the current private token in `backend/.env` as
-     `SHOPIFY_STOREFRONT_ACCESS_TOKEN` (never in chat), confirm by fingerprint that it differs
-     from the stored one, then run from `backend`:
-     `uv run python -m scripts.connect_store --from-env --erase-from-env` and
-     `uv run python -m scripts.check_store`.
-  2. If it matches: look at the storefront's permissions (product listings and product
-     inventory must be enabled) and whether it is paused or has a second storefront.
-- After it works: re-run the evaluation (section 5), read every FAIL and REVIEW, then tick 4.11
-  and mark Phase 4 done with 4.3 formally deferred. Fixes made for the live findings are
-  proven offline but **not yet seen live**: price-sorted "cheapest" answers, not showing invented
-  policy documents for a real store, the language rule, and the "hidden products" answer.
-- While blocked, the fake store (`COMMERCE_USE_REAL_STORE=false`), the tests and the fake-store
-  evaluation all still work.
+- Symptom: the chat answers "The assistant is busy or unavailable right now", and the evaluation
+  reports `AI provider rate limit or quota reached`. A direct test shows HTTP 429, "Generate content
+  requests per day limit exceeded on Free Tier".
+- Limits found on 2026-12-02: `gemini-3.5-flash-lite` 500 per day; `gemini-3.5-flash` only 20 per day
+  (it works for a plain message and a tool request, the full tool round trip was not confirmed);
+  3.1 Pro 0; `gemini-2.5-flash` and `gemini-flash-lite-latest` hit the same 500 cap; other 3.x models
+  answered 503 (busy); `gemini-2.5-flash-lite` does not exist for this key. Do not run the chat and
+  the evaluation at the same time: they share one key.
+- To resolve: wait for the reset and re-run the missing cases slowly (`--only ... --delay 15`, one
+  repeat first), or enable billing for the key (D-026; then set `GEMINI_KEY_IS_PAID=true`).
+- Then: read every FAIL and REVIEW, then tick 4.11 and mark Phase 4 done with 4.3 formally deferred.
+  Fixes made for the live findings are proven offline but **not yet seen live**: price-sorted
+  "cheapest" answers (the first real-store question did return the right cheapest board), not showing
+  invented policy documents for a real store, the language rule, and the "hidden products" answer.
+- Shopify history: the first dev store's private token was rejected (HTTP 403) for reasons inside
+  Shopify; a second store worked at once (D-055). The message "Online Store channel is locked" for a
+  token-less request is normal for dev stores.
+- `COMMERCE_USE_REAL_STORE` defaults to true. Setting it to `false` in `backend/.env` switches the
+  chat to the invented fake store (shoes, shirts, made-up policies); it was removed again, so the
+  chat uses the real store. Keep it unset unless you want the demo data.
 
 ## 4. How to run things (Windows, PowerShell, from the repository root unless stated)
 
@@ -82,14 +76,26 @@ Windows Application Control). Details and troubleshooting: `DEVELOPMENT_GUIDE.md
 
 - `backend/evals/`: 37 fake-store cases (`cases.py`) and 24 real-store cases (`cases_real.py`,
   written for the dev store's SAMPLE snowboard catalogue; update them if its products change).
-- Automatic checks on every case: each price in an answer must appear in the tool results, the
+- Automatic checks on every case (rupee AND dollar amounts; a number in the wrong currency FAILS, D-056): each price in an answer must appear in the tool results, the
   earlier turns' tool results or the customer's words; each link must appear in the tool results;
   language must match the customer's. Reports go to `backend/evals/results/` (Git-ignored).
 - The AI varies from run to run, so use `--repeat 3` and read the actual answers of every FAIL and
   REVIEW before judging whether the AI or the check is wrong. Last results: fake store 36 PASS
   and 1 REVIEW (before the final two fixes), then 20 PASS and 1 REVIEW across 7 risky cases run
-  3 times each; the real-store run is pending (section 3).
+  3 times each. The real-store run on the new store reached case 32 of 72 (21 numbered cases PASS, no
+  FAIL or REVIEW, 2 ERRORs from the quota) before it was stopped; no report file was written (the
+  log is `backend/evals/results/_live_run.log`, Git-ignored).
 - It is NOT part of `pytest`: it needs a real model and varies.
+
+## 5b. Knowledge base (Phase 5): what exists and what is unproven
+
+- Page `http://localhost:3000/knowledge` (and `GET/POST/DELETE /api/knowledge/documents`): upload .txt, .pdf (with a text layer) or .docx up to 10 MB. **Development-only until login (Phase 7)**: outside development the endpoints answer 403. Uploaded text is sent to Gemini to be embedded, so use TEST documents only on the free key.
+- A project with at least one ready document is answered from them in every environment; with none it keeps the old temporary rules (invented documents only in development for a project with no real store). With a real store connected and no uploads the knowledge base is empty and the assistant says it has no information.
+- Checked live on 2026-12-02: a real upload through the page worked (3 pieces, real `gemini-embedding-001` vectors), and real similarity scores were measured (relevant 0.62 to 0.79, off-topic 0.45 to 0.62), giving the 0.60 cut-off (D-057). The test document was deleted afterwards; the development database holds no documents.
+- **Not seen yet:** the real chat answering from an uploaded document (the Gemini CHAT quota was exhausted), and relevance on realistic documents (only one tiny test document). Re-measure the cut-off with real policies and re-run after any embedding model change.
+- Embeddings have their own free quota (100 per minute): a burst of questions can answer "busy" for a minute.
+- Tests start from a clean slate for knowledge documents inside their own rolled-back transaction (your real documents are never touched). pytest's built-in `tmp_path` fails on this PC (Windows denies `...\Temp\pytest-of-rajar`); tests use `tempfile` instead.
+- Gaps and ideas: no OCR for scanned PDFs; no re-processing command after a model change (the original files are kept for it); no vector index yet (exact search per project); results below the cut-off are dropped but the second-best piece of a relevant question is often returned too; render Markdown links in the chat page.
 
 ## 6. Map of the code
 
@@ -102,14 +108,16 @@ backend/app/
   ai/                OpenAI-compatible service (also used for Gemini), fake and scripted AIs, factory
   tools/             the four tools, registry, executor (5 safety gates), permissions, trusted context
   commerce/          common store shapes + adapter contract; mock store; shopify/ (client, mapping, adapter)
-  knowledge/         knowledge-base contract + INVENTED mock policies (Phase 5 replaces them)
+  knowledge/         contract + INVENTED mock policies (only for a project with no uploads); Phase 5: documents.py (check upload, read TXT/PDF/DOCX), chunking.py, embeddings.py (+ fake), storage.py, service.py (ingest/list/delete), pgvector_kb.py (search), factory.py
+  db_types.py        the pgvector column type
   stores/            saving/loading store connections (token encrypted); security/crypto.py (Fernet)
-  models.py          tables: projects, conversations, messages, tool_calls, store_connections
-backend/migrations/  Alembic migrations 0001 to 0004
+  models.py          tables: projects, conversations, messages, tool_calls, store_connections, knowledge_documents, knowledge_chunks
+  routers/knowledge.py  upload, list, delete documents (development-only until login)
+backend/migrations/  Alembic migrations 0001 to 0005
 backend/scripts/     check_ai, check_store, connect_store, make_encryption_key
 backend/evals/       evaluation cases, checks, runner
-backend/tests/       692 tests; tests/conftest.py forces the fake AI, blank keys and the fake store
-frontend/src/        status page (app/page.tsx) and chat page (app/chat/)
+backend/tests/       850 tests; tests/conftest.py forces the fake AI, blank keys and the fake store
+frontend/src/        status page (app/page.tsx), chat page (app/chat/), knowledge base page (app/knowledge/)
 docs/                scope, plan, decisions, architecture, tech stack, development guide, this file
 ```
 
@@ -142,7 +150,8 @@ docs/                scope, plan, decisions, architecture, tech stack, developme
   phrase). The prompt teaches the rule by example in both directions; keep measuring with `--repeat`.
 - Shopify search is loose (the sample Gift Card matched the word "snowboard"); `total_matches` is a
   lower bound; products published to the Headless channel are shown even if hidden from the Online Store.
-- The dev store holds Shopify's SAMPLE products, not the shoes and shirts the fake store uses.
+- The dev store holds Shopify's SAMPLE products (snowboards, ski wax, a gift card), not the shoes and shirts the fake store uses. Product links in chat answers go to the dev store's `/products/...` pages.
+- Chat answers show raw Markdown links (`[View ...](https://...)`); the chat page does not render Markdown yet.
 - Free-tier Gemini can answer 429 ("busy") after about 14 calls in two minutes; the evaluation runner retries.
 - Tests run against the real local database inside rolled-back transactions and start from a clean slate
   for store connections; they never touch the real connection or your real keys.
@@ -150,8 +159,6 @@ docs/                scope, plan, decisions, architecture, tech stack, developme
 - Windows Application Control has blocked compiled Python files before (`jiter`, `uuid_utils`); if an
   `ImportError ... Application Control policy` appears, the owner must allow the file.
 - Not built yet: authentication and the project resolver (Phase 6/7), widget, RAG, cart and order actions.
-- `DECISIONS.md` still lists D-013 (Shopify account and dev store) as an open question although the owner
-  has done it; tidy it when next editing.
 
 ## 9. How the owner wants to work
 
@@ -165,15 +172,7 @@ docs/                scope, plan, decisions, architecture, tech stack, developme
 
 ## 10. Next steps, in order
 
-1. Resolve the Shopify token (section 3), re-run `--store real --repeat 3`, fix real findings, then
-   close 4.11 and Phase 4 (4.3 deferred to Phase 7 with a recorded reason).
-2. Decide with the owner whether to add their own shoes and shirts to the dev store (better Hinglish
-   and size tests) or keep the sample snowboards.
-3. **Phase 5: knowledge base and RAG** (upload PDF/DOCX/TXT, parse, chunk, embeddings in pgvector,
-   project-scoped search, source references). Before coding, review its 12 tasks with the owner and
-   decide: embedding model (Gemini or OpenAI embeddings), chunk size, file-size limits, where uploaded
-   files are stored, and how the mock documents are retired. Expect downloads (PDF and DOCX libraries)
-   that need approval and a Windows block check.
-4. Later: Phase 6 (real project resolution, memberships, roles, isolation tests, decide Row-Level Security
-   D-011), Phase 7 (dashboard, login D-007, merchant install flow 4.3), Phase 8 (widget), Phase 9
-   (Magento, BigCommerce, carts, orders), Phase 10 (deployment, monitoring, paid AI key D-026).
+1. When the Gemini CHAT quota is available (or the key is billed): (a) with the backend running and `/knowledge` open, upload a realistic policy file (test data) and ask the chat about it; check the answer names the source; (b) re-measure the 0.60 cut-off with real documents; (c) re-run the unfinished real-store evaluation cases (section 3); then tick 5.10 and 5.12, close 4.11 and Phases 4 and 5 (4.3 deferred to Phase 7).
+2. Commit the pending work (the owner commits). Remember `backend/uploads/` is Git-ignored and `pypdf` is a new dependency (`uv sync`).
+3. Optional small fixes: render Markdown links in the chat page; recognise amounts written after the number ("600 dollars") in the evaluation checker; return only pieces close to the best score; add the `Document > Heading` source to the chat page.
+4. Later: Phase 6 (real project resolution, memberships, roles, isolation tests, decide Row-Level Security D-011), Phase 7 (dashboard, login D-007, real upload permissions, merchant install flow 4.3), Phase 8 (widget), Phase 9 (Magento, BigCommerce, carts, orders), Phase 10 (deployment, monitoring, paid AI key D-026, retire the invented documents).

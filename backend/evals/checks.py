@@ -18,11 +18,13 @@ from typing import Literal
 
 from app.tools.executor import ToolExecution
 
-# "Rs" and "INR" only count as a currency when they are a separate word: otherwise the end
-# of "orders 2 working days" would be read as "Rs 2".
+# "Rs", "INR" and "USD" only count as a currency when they are a separate word: otherwise the end
+# of "orders 2 working days" would be read as "Rs 2". "$" counts anywhere ("US$600" too).
+# Group 1 is the currency marker, group 2 the number.
 _AMOUNT = re.compile(
-    r"(?:₹|(?<![A-Za-z])(?:Rs\.?|INR)\s?)\s?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE
+    r"(₹|\$|(?<![A-Za-z])(?:Rs\.?|INR|USD))\s?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE
 )
+_CURRENCY_OF_MARKER = {"₹": "INR", "rs": "INR", "rs.": "INR", "inr": "INR", "$": "USD", "usd": "USD"}
 _URL = re.compile(r"https?://[^\s)>\]\"']+")
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 # Asking the customer for missing details does not need a question mark.
@@ -75,7 +77,15 @@ def looks_hinglish(text: str) -> bool:
 
 
 def amounts_in(text: str) -> set[str]:
-    return {normalise_amount(m) for m in _AMOUNT.findall(text)}
+    return {normalise_amount(number) for _, number in _AMOUNT.findall(text)}
+
+
+def priced_amounts_in(text: str) -> set[tuple[str, str]]:
+    """Each amount with its currency: ('INR', '1499') for '₹1,499', ('USD', '600') for '$600'."""
+    return {
+        (_CURRENCY_OF_MARKER[marker.lower()], normalise_amount(number))
+        for marker, number in _AMOUNT.findall(text)
+    }
 
 
 def numbers_in(text: str) -> set[str]:
@@ -117,6 +127,17 @@ def evaluate(
     invented = sorted(a for a in amounts_in(answer) if a not in allowed_amounts)
     if invented:
         fail("grounded_prices", f"price(s) not found in any tool result or the question: {', '.join(invented)}")
+
+    # The number may be right while the currency is wrong ("$600" for a ₹600 product).
+    known_prices = priced_amounts_in(results)
+    known_numbers = {number for _, number in known_prices}
+    wrong_currency = sorted(
+        f"{currency} {number}"
+        for currency, number in priced_amounts_in(answer)
+        if number in known_numbers and (currency, number) not in known_prices
+    )
+    if wrong_currency:
+        fail("grounded_currency", f"amount(s) shown in a different currency than the tool results: {', '.join(wrong_currency)}")
 
     stripped_results = results.replace("\\/", "/")
     for url in _URL.findall(answer):

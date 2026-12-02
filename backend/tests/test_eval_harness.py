@@ -14,7 +14,7 @@ from datetime import datetime
 
 from evals import run_eval
 from evals.cases import CASES
-from evals.checks import Case, CaseResult, Finding, amounts_in, evaluate, normalise_amount
+from evals.checks import Case, CaseResult, Finding, amounts_in, evaluate, normalise_amount, priced_amounts_in
 
 
 def execution(name: str, data: dict) -> ToolExecution:
@@ -58,6 +58,41 @@ def test_different_ways_of_writing_a_price_match(written):
 def test_normalise_amount():
     assert normalise_amount("1,299.00") == "1299"
     assert normalise_amount("12.50") == "12.5"
+
+
+@pytest.mark.parametrize("written", ["$600", "$ 600", "USD 600", "usd 600.00", "US$600"])
+def test_dollar_prices_are_recognised(written):
+    assert amounts_in(written) == {"600"}
+    assert priced_amounts_in(written) == {("USD", "600")}
+
+
+def test_currency_markers_are_told_apart():
+    assert priced_amounts_in("₹1,499 or Rs 1,499 or INR 1,499") == {("INR", "1499")}
+    assert priced_amounts_in("₹100 and $100") == {("INR", "100"), ("USD", "100")}
+    assert priced_amounts_in("friars 500 yards, USDA 20") == set()
+
+
+SNOWBOARD = execution(
+    "search_products",
+    {"products": [{"title": "Hydrogen", "price_display": "₹600", "url": "https://shop.example.test/products/hydrogen"}]},
+)
+
+
+def test_an_invented_dollar_price_is_caught():
+    case = Case("x", "t", ("snowboards?",))
+    assert checks_failed(case, "Hydrogen costs $999.", [SNOWBOARD]) == {"grounded_prices"}
+
+
+def test_the_right_number_in_the_wrong_currency_is_caught():
+    case = Case("x", "t", ("snowboards?",))
+    assert checks_failed(case, "Hydrogen costs $600.", [SNOWBOARD]) == {"grounded_currency"}
+    assert checks_failed(case, "Hydrogen costs ₹600.", [SNOWBOARD]) == set()
+
+
+def test_a_dollar_price_that_is_really_in_the_tool_results_is_accepted():
+    giftcard = execution("search_products", {"products": [{"title": "Gift Card", "options": ["$25", "$50"]}]})
+    case = Case("x", "t", ("gift cards?",))
+    assert checks_failed(case, "The gift card comes as $25 or $50.", [giftcard]) == set()
 
 
 def test_an_invented_link_is_caught():
