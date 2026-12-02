@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.errors import register_error_handlers
+from app.errors import CatchAllErrorsMiddleware, register_error_handlers
 from app.models import ConnectionTest
 from app.routers import chat, knowledge
 
@@ -35,6 +35,11 @@ def _configure_app_logging() -> None:
 _configure_app_logging()
 
 app = FastAPI(title=settings.app_name)
+
+# Order matters: the middleware added LAST is the outermost. The catch-all must be added first
+# so it sits INSIDE the CORS layer: its safe 500 answers then carry CORS headers and the browser
+# shows the message instead of "could not reach the server".
+app.add_middleware(CatchAllErrorsMiddleware)
 
 # Allow the frontend (a different port) to call this API from the browser.
 app.add_middleware(

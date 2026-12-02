@@ -109,6 +109,9 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 - New settings `KNOWLEDGE_*` (limits, chunk size, embedding model, similarity cut-off 0.60, storage folder, `KNOWLEDGE_USE_UPLOADED_DOCUMENTS`).
 - New dependency: `pypdf` 7.2.0. 149 new tests (850 backend tests in total).
 - Fixed along the way: Hindi file names, `limit=0`, and Gemini embeddings responses with a missing index (D-057).
+- Unexpected server crashes now answer with a generic JSON 500 that carries CORS headers (`CatchAllErrorsMiddleware`, D-058), so the chat and knowledge pages show "Something went wrong on our side" instead of "could not reach the server". 11 new tests (861 backend tests in total).
+- Chat page: assistant messages now show clickable links, bold text and bullets instead of raw Markdown (`frontend/src/lib/richText.ts`, `chat/RichText.tsx`); only http and https links are clickable, and nothing is ever drawn as HTML.
+- Similarity cut-off measured live on a realistic policy (right section first for 20 of 20 questions) and kept at 0.60 (D-057).
 
 ## [Phase 2 complete] - 2026-12-01 - Basic AI Chatbot (real OpenAI key and model deferred, D-035)
 

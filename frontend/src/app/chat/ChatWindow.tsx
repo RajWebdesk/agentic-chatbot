@@ -9,6 +9,7 @@ import {
   sendMessage,
   type ChatMessage,
 } from "@/lib/chatApi";
+import RichText from "./RichText";
 import styles from "./chat.module.css";
 
 // The browser remembers which conversation to reopen. It is only an id (not a secret);
@@ -183,7 +184,7 @@ export default function ChatWindow() {
             className={`${styles.bubble} ${message.role === "user" ? styles.user : styles.assistant}`}
           >
             <span className={styles.srOnly}>{message.role === "user" ? "You: " : "Assistant: "}</span>
-            {message.content}
+            {message.role === "assistant" ? <RichText text={message.content} /> : message.content}
           </div>
         ))}
 

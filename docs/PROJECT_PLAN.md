@@ -105,7 +105,7 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 - [x] 5.9 Implement project-scoped semantic search (filtered by project inside the SQL query)
 - [ ] 5.10 Connect knowledge search to the agent (built and tested through the `search_knowledge` tool and the factory; the live chat answering from an uploaded document has NOT been seen yet because the Gemini chat quota ran out)
 - [x] 5.11 Return source references where appropriate (each piece is labelled 'Document > Heading'; the tool tells the AI to name it)
-- [ ] 5.12 Test retrieval relevance and project separation (separation fully tested; relevance measured on ONE small document only, so the 0.60 cut-off needs re-measuring with real documents)
+- [x] 5.12 Test retrieval relevance and project separation (separation fully tested against the database; relevance measured live on a realistic 8-section policy: right section first for 20 of 20 questions, 0.60 cut-off kept, D-057; re-measure with real customer documents later)
 
 **Deliverables:** Document upload/processing, chunking, embedding storage, semantic retrieval, agent integration, source references.
 **Completion criteria:** A business uploads its policies/FAQs and gets grounded answers. Retrieval never returns another project's documents.

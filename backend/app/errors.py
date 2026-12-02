@@ -1,13 +1,61 @@
-"""Turns AI failures into clear, safe HTTP answers.
+"""Turns failures into clear, safe HTTP answers.
 
 The text sent to the user is fixed and generic: no provider names, keys, or internal
-details. The real cause is already logged by the AI service.
+details. The real cause is already logged by the AI service (for AI failures) or by
+`CatchAllErrorsMiddleware` below (for anything unexpected).
 """
+
+import logging
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.ai.types import AIServiceError, AITimeoutError, AIUnavailableError
+
+logger = logging.getLogger(__name__)
+
+UNEXPECTED_ERROR_ANSWER = "Something went wrong on our side. Please try again."
+
+
+class CatchAllErrorsMiddleware:
+    """Answers any unexpected crash with a safe JSON 500, INSIDE the CORS layer.
+
+    Why a middleware and not `@app.exception_handler(Exception)`: Starlette runs that handler
+    OUTSIDE every middleware, including CORS. The browser then receives a 500 without CORS
+    headers, refuses to show it to the page, and reports a confusing "could not reach the
+    server". This class must be added BEFORE the CORS middleware so it sits inside it and its
+    answer gets the CORS headers.
+
+    The answer never contains the error's text (it could echo customer data or credentials);
+    the full cause, with its stack trace, is logged for the developer. Expected errors (a 404,
+    a rejected request, an AI failure) are handled earlier by FastAPI and never reach here.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        response_started = False
+
+        async def tracking_send(message: Message) -> None:
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracking_send)
+        except Exception:
+            logger.exception("unhandled error (%s %s)", scope.get("method"), scope.get("path"))
+            if response_started:
+                raise  # part of an answer is already on its way: it cannot be replaced
+            answer = JSONResponse(status_code=500, content={"detail": UNEXPECTED_ERROR_ANSWER})
+            await answer(scope, receive, send)
 
 # Checked in order: the first matching class wins.
 _AI_ERROR_ANSWERS: list[tuple[type[AIServiceError], int, str]] = [

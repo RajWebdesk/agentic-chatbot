@@ -95,9 +95,10 @@ class Settings(BaseSettings):
     knowledge_embedding_batch_size: int = 50  # pieces sent to the provider in one request
     knowledge_search_limit: int = 4  # most pieces handed to the AI for one question
     # Pieces less similar to the question than this are not returned (0 to 1). Measured on
-    # 2026-12-02 with gemini-embedding-001 on one 3-piece document: relevant questions scored
-    # 0.62 to 0.79, off-topic ones 0.45 to 0.62, so 0.60 (D-057). Re-measure with real documents
-    # and when the embedding model changes (scores are NOT comparable between models).
+    # 2026-12-02/03 with gemini-embedding-001 on two invented documents: relevant questions scored
+    # 0.57 to 0.79, off-topic ones 0.45 to 0.64; at 0.60, 19 of 20 relevant questions were answered
+    # and 2 of 10 off-topic ones leaked (D-057). Re-measure with real documents and when the
+    # embedding model changes (scores are NOT comparable between models).
     knowledge_min_similarity: float = 0.60
     # Where original uploaded files are kept (Git-ignored: `uploads/`). Phase 10 can swap this
     # for cloud storage behind the same small interface.

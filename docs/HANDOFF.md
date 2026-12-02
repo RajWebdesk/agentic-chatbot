@@ -1,7 +1,7 @@
 # Handoff - Central AI Commerce Assistant Platform
 
 Snapshot taken **2026-12-02** (updated after the Shopify store swap and the Gemini quota stop). Read this first, then `PROJECT_SCOPE.md` and `PROJECT_PLAN.md` (the
-master references), then `DECISIONS.md` (every decision and its reason, D-001 to D-057).
+master references), then `DECISIONS.md` (every decision and its reason, D-001 to D-058).
 Nothing in this file is a secret: no keys, tokens or passwords appear here.
 
 ## 1. What this is
@@ -20,9 +20,9 @@ before making them (see section 9).
 | Repository | `https://github.com/RajWebdesk/agentic-chatbot` (private). Uncommitted work at this snapshot: evaluation checker fix and tests, `cases_real.py` header, chat banner, docs, `.claude/launch.json`. The owner commits and pushes |
 | Phases 1, 2, 3 | **Done** (foundation, basic chatbot, agent and tools) |
 | Phase 4 (Shopify) | **Working, not formally closed**: everything is built and the chat shows real products; two plan items are open (see below) |
-| Phase 5 (knowledge base, RAG) | **Built and tested offline, not formally closed**: upload, extract, chunk, embed, store, search and the `/knowledge` page work; two plan items are open (5.10 live chat answer, 5.12 relevance on real documents). See section 5b |
+| Phase 5 (knowledge base, RAG) | **Built, tested offline and measured live, not formally closed**: upload, extract, chunk, embed, store, search and the `/knowledge` page work; one plan item is open (5.10, the live chat answering from an uploaded document). See section 5b |
 | Phases 6 to 10 | Not started |
-| Tests | 850 backend tests pass (`uv run python -m pytest -q`); frontend lint and type check are clean |
+| Tests | 861 backend tests pass (`uv run python -m pytest -q`); frontend lint and type check are clean |
 | Database | PostgreSQL 16 + pgvector in Docker (`agentic-chatbot-db`), migrations at **0005**. Docker Desktop must be running or the chat fails with "could not reach the server" |
 | AI | `AI_PROVIDER=gemini`, model `gemini-3.5-flash-lite`, **free-tier key: test data only** (D-045). **The free daily quota (500 requests) was used up on 2026-12-02**; it resets about 14 hours later (section 3) |
 | Shopify | Dev store **`sneak-vt2kztpt.myshopify.com`** is connected (token stored encrypted) and works: `check_store` passes and the chat lists real snowboards. The first store was replaced (D-055). Its currency reads INR now (it read USD when first connected) |
@@ -91,11 +91,14 @@ Windows Application Control). Details and troubleshooting: `DEVELOPMENT_GUIDE.md
 
 - Page `http://localhost:3000/knowledge` (and `GET/POST/DELETE /api/knowledge/documents`): upload .txt, .pdf (with a text layer) or .docx up to 10 MB. **Development-only until login (Phase 7)**: outside development the endpoints answer 403. Uploaded text is sent to Gemini to be embedded, so use TEST documents only on the free key.
 - A project with at least one ready document is answered from them in every environment; with none it keeps the old temporary rules (invented documents only in development for a project with no real store). With a real store connected and no uploads the knowledge base is empty and the assistant says it has no information.
-- Checked live on 2026-12-02: a real upload through the page worked (3 pieces, real `gemini-embedding-001` vectors), and real similarity scores were measured (relevant 0.62 to 0.79, off-topic 0.45 to 0.62), giving the 0.60 cut-off (D-057). The test document was deleted afterwards; the development database holds no documents.
-- **Not seen yet:** the real chat answering from an uploaded document (the Gemini CHAT quota was exhausted), and relevance on realistic documents (only one tiny test document). Re-measure the cut-off with real policies and re-run after any embedding model change.
+- Checked live on 2026-12-02: a real upload through the page worked (3 pieces, real `gemini-embedding-001` vectors), and real similarity scores were measured twice. The second run used a realistic invented 8-section policy in a temporary project (removed afterwards): the right section ranked first for 20 of 20 questions (English, Hinglish, typos); at the 0.60 cut-off 19 of 20 relevant questions are answered and 2 of 10 off-topic ones leak (adjacent product or order questions), 1.2 pieces are returned on average (D-057). The test documents were deleted; the development database holds no documents.
+- **Not seen yet:** the real chat answering from an uploaded document (the Gemini CHAT quota was exhausted; it resets about 13:30 IST on 2026-12-03). Re-measure the cut-off with real customer documents and after any embedding model change.
 - Embeddings have their own free quota (100 per minute): a burst of questions can answer "busy" for a minute.
 - Tests start from a clean slate for knowledge documents inside their own rolled-back transaction (your real documents are never touched). pytest's built-in `tmp_path` fails on this PC (Windows denies `...\Temp\pytest-of-rajar`); tests use `tempfile` instead.
-- Gaps and ideas: no OCR for scanned PDFs; no re-processing command after a model change (the original files are kept for it); no vector index yet (exact search per project); results below the cut-off are dropped but the second-best piece of a relevant question is often returned too; render Markdown links in the chat page.
+- Gaps and ideas: no OCR for scanned PDFs; no re-processing command after a model change (the original files are kept for it); no vector index yet (exact search per project); results below the cut-off are dropped but the second-best piece of a relevant question is often returned too.
+
+- Unexpected server crashes answer with a generic JSON 500 that carries CORS headers (`CatchAllErrorsMiddleware`, D-058). If a page ever says "could not reach the server", it is a real network or server-down problem, not a hidden crash: check the backend log.
+- The chat page draws the assistant's links, **bold** and bullets safely (`frontend/src/lib/richText.ts`, `frontend/src/app/chat/RichText.tsx`): only http(s) links become clickable (new tab, `noopener`), never HTML. There is no frontend test runner; the parser was checked directly with Node.
 
 ## 6. Map of the code
 
@@ -116,7 +119,7 @@ backend/app/
 backend/migrations/  Alembic migrations 0001 to 0005
 backend/scripts/     check_ai, check_store, connect_store, make_encryption_key
 backend/evals/       evaluation cases, checks, runner
-backend/tests/       850 tests; tests/conftest.py forces the fake AI, blank keys and the fake store
+backend/tests/       861 tests; tests/conftest.py forces the fake AI, blank keys and the fake store
 frontend/src/        status page (app/page.tsx), chat page (app/chat/), knowledge base page (app/knowledge/)
 docs/                scope, plan, decisions, architecture, tech stack, development guide, this file
 ```
@@ -151,11 +154,11 @@ docs/                scope, plan, decisions, architecture, tech stack, developme
 - Shopify search is loose (the sample Gift Card matched the word "snowboard"); `total_matches` is a
   lower bound; products published to the Headless channel are shown even if hidden from the Online Store.
 - The dev store holds Shopify's SAMPLE products (snowboards, ski wax, a gift card), not the shoes and shirts the fake store uses. Product links in chat answers go to the dev store's `/products/...` pages.
-- Chat answers show raw Markdown links (`[View ...](https://...)`); the chat page does not render Markdown yet.
 - Free-tier Gemini can answer 429 ("busy") after about 14 calls in two minutes; the evaluation runner retries.
 - Tests run against the real local database inside rolled-back transactions and start from a clean slate
   for store connections; they never touch the real connection or your real keys.
 - A stray `package-lock.json` exists in `C:\Users\rajar`, outside the project (harmless; Next.js ignores it).
+- `backend/.env` contains about 20 stray prose lines (lines 4 to 32, no `#`, no `=`): the parser prints `python-dotenv could not parse statement` warnings and ignores them. They hold no secrets (checked by pattern, not printed). Tidy them by hand or ask to have them removed (back the file up first).
 - Windows Application Control has blocked compiled Python files before (`jiter`, `uuid_utils`); if an
   `ImportError ... Application Control policy` appears, the owner must allow the file.
 - Not built yet: authentication and the project resolver (Phase 6/7), widget, RAG, cart and order actions.
@@ -172,7 +175,7 @@ docs/                scope, plan, decisions, architecture, tech stack, developme
 
 ## 10. Next steps, in order
 
-1. When the Gemini CHAT quota is available (or the key is billed): (a) with the backend running and `/knowledge` open, upload a realistic policy file (test data) and ask the chat about it; check the answer names the source; (b) re-measure the 0.60 cut-off with real documents; (c) re-run the unfinished real-store evaluation cases (section 3); then tick 5.10 and 5.12, close 4.11 and Phases 4 and 5 (4.3 deferred to Phase 7).
+1. When the Gemini CHAT quota is available (or the key is billed): (a) with the backend running and `/knowledge` open, upload a realistic policy file (test data) and ask the chat about it; check the answer names the source; (b) re-run the unfinished real-store evaluation cases (section 3); then tick 5.10, close 4.11 and Phases 4 and 5 (4.3 deferred to Phase 7). Later, re-measure the 0.60 cut-off with real customer documents.
 2. Commit the pending work (the owner commits). Remember `backend/uploads/` is Git-ignored and `pypdf` is a new dependency (`uv sync`).
-3. Optional small fixes: render Markdown links in the chat page; recognise amounts written after the number ("600 dollars") in the evaluation checker; return only pieces close to the best score; add the `Document > Heading` source to the chat page.
+3. Optional small fixes: recognise amounts written after the number ("600 dollars") in the evaluation checker; return only pieces close to the best score; add the `Document > Heading` source to the chat page.
 4. Later: Phase 6 (real project resolution, memberships, roles, isolation tests, decide Row-Level Security D-011), Phase 7 (dashboard, login D-007, real upload permissions, merchant install flow 4.3), Phase 8 (widget), Phase 9 (Magento, BigCommerce, carts, orders), Phase 10 (deployment, monitoring, paid AI key D-026, retire the invented documents).
