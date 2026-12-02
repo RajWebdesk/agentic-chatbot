@@ -6,6 +6,11 @@ Run from the backend folder:
     uv run python -m evals.run_eval --category hinglish
     uv run python -m evals.run_eval --only normal-black-shoes,typo-return
     uv run python -m evals.run_eval --list             # show the cases, call nothing
+    uv run python -m evals.run_eval --store real       # use the connected Shopify store instead
+
+Two case sets exist. --store mock (the default) runs the 37 cases written for the built-in
+FAKE store (shoes, shirts, policies), even if a real store is connected. --store real runs the
+cases written for the connected development store's sample products (evals/cases_real.py).
 
 It uses the AI provider from backend/.env (never the fake one). Only invented messages are
 sent. Calls are paced and retried because free tiers limit requests per minute. Reports go
@@ -31,6 +36,7 @@ from app.models import DEFAULT_PROJECT_ID
 from app.tools.context import ToolContext
 from app.tools.default_registry import default_registry
 from evals.cases import CASES
+from evals.cases_real import REAL_CASES
 from evals.checks import Case, CaseResult, evaluate
 
 RESULTS_DIR = Path(__file__).parent / "results"
@@ -83,8 +89,8 @@ def run_case(ai: AIService, case: Case, sleep=time.sleep) -> CaseResult:
     return result
 
 
-def select_cases(only: str | None, category: str | None) -> list[Case]:
-    cases = list(CASES)
+def select_cases(only: str | None, category: str | None, store: str = "mock") -> list[Case]:
+    cases = list(REAL_CASES if store == "real" else CASES)
     if only:
         wanted = {name.strip() for name in only.split(",") if name.strip()}
         unknown = wanted - {c.id for c in cases}
@@ -105,7 +111,9 @@ def summarise(results: list[CaseResult]) -> dict[str, int]:
     return counts
 
 
-def write_report(results: list[CaseResult], started: datetime, directory: Path = RESULTS_DIR) -> Path:
+def write_report(
+    results: list[CaseResult], started: datetime, directory: Path = RESULTS_DIR, store: str = "mock"
+) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     stem = started.strftime("%Y%m%d-%H%M%S")
     counts = summarise(results)
@@ -114,6 +122,7 @@ def write_report(results: list[CaseResult], started: datetime, directory: Path =
         f"# Evaluation report {started:%Y-%m-%d %H:%M}",
         "",
         f"- Provider / model: **{settings.ai_provider} / {model}**",
+        f"- Store: **{store}**",
         f"- Cases run: {len(results)}  |  PASS {counts['PASS']}  REVIEW {counts['REVIEW']}  "
         f"FAIL {counts['FAIL']}  ERROR {counts['ERROR']}",
         f"- Model calls: {sum(r.model_calls for r in results)}, input tokens: {sum(r.input_tokens for r in results)}, "
@@ -160,10 +169,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", help="comma-separated case ids")
     parser.add_argument("--category", help="run one category")
     parser.add_argument("--delay", type=float, default=10.0, help="seconds to wait between cases (rate limits)")
+    parser.add_argument("--store", choices=("mock", "real"), default="mock",
+                        help="which store the tools use (default: the built-in fake store)")
+    parser.add_argument("--repeat", type=int, default=1, choices=range(1, 11), metavar="1-10",
+                        help="run every selected case this many times (the AI varies from run to run)")
     parser.add_argument("--list", action="store_true", help="list the cases and exit")
     args = parser.parse_args(argv)
 
-    cases = select_cases(args.only, args.category)
+    cases = select_cases(args.only, args.category, args.store)
+    cases = [case for case in cases for _ in range(args.repeat)]
     if args.list:
         for c in cases:
             print(f"{c.id:28} {c.category:14} {' | '.join(c.turns)}")
@@ -179,8 +193,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Cannot start: {error}")
         return 2
 
+    settings.commerce_use_real_store = args.store == "real"
     started = datetime.now()
-    print(f"Running {len(cases)} cases with {settings.ai_provider} (delay {args.delay}s between cases)\n", flush=True)
+    print(f"Running {len(cases)} cases with {settings.ai_provider} and the {args.store} store "
+          f"(delay {args.delay}s between cases)\n", flush=True)
     results: list[CaseResult] = []
     for number, case in enumerate(cases, start=1):
         result = run_case(ai, case)
@@ -190,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
         if number < len(cases):
             time.sleep(args.delay)
 
-    report = write_report(results, started)
+    report = write_report(results, started, store=args.store)
     counts = summarise(results)
     print(f"\nPASS {counts['PASS']}  REVIEW {counts['REVIEW']}  FAIL {counts['FAIL']}  ERROR {counts['ERROR']}")
     print(f"Report: {report}")

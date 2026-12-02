@@ -113,10 +113,16 @@ class MockCommerceAdapter:
             # No keywords: browse, cheapest first.
             matched = sorted(candidates, key=lambda p: (min(v.price_minor for v in p.variants), p.title))
 
+        if criteria.sort == "price_asc":
+            matched.sort(key=lambda p: (min(v.price_minor for v in p.variants), p.title))
+        elif criteria.sort == "price_desc":
+            matched.sort(key=lambda p: (-max(v.price_minor for v in p.variants), p.title))
+
         return SearchResult(
             products=[self._to_summary(p) for p in matched[: criteria.limit]],
             total_matches=len(matched),
             exact_match=exact_match,
+            more_available=len(matched) > criteria.limit,
         )
 
     def get_product(self, product_id: str) -> Product | None:
@@ -151,8 +157,13 @@ class MockCommerceAdapter:
     @staticmethod
     def _passes_filters(product: RawProduct, criteria: SearchCriteria) -> bool:
         prices = [v.price_minor for v in product.variants]
-        if criteria.category and criteria.category.lower() not in product.category.lower():
-            return False
+        if criteria.category:
+            # A category is a soft keyword, like on Shopify (where it becomes a search word):
+            # "shoes" must find products filed under "footwear" because their tags say shoes.
+            wanted = {t for t in _tokens(criteria.category) if t not in _STOPWORDS}
+            have = set(_tokens(product.category)) | set(_tokens(" ".join(product.tags))) | set(_tokens(product.title))
+            if wanted and not (wanted & have):
+                return False
         if criteria.max_price_minor is not None and min(prices) > criteria.max_price_minor:
             return False
         if criteria.min_price_minor is not None and max(prices) < criteria.min_price_minor:

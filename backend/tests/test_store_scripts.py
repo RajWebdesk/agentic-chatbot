@@ -7,10 +7,11 @@ from pathlib import Path
 
 import pytest
 from cryptography.fernet import Fernet
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.db import engine
-from app.models import DEFAULT_PROJECT_ID
+from app.models import StoreConnection, DEFAULT_PROJECT_ID
 from app.security.crypto import TokenCipher
 from scripts import connect_store, make_encryption_key
 
@@ -22,6 +23,11 @@ def db() -> Iterator[Session]:
     connection = engine.connect()
     outer = connection.begin()
     session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    # Your development database may hold a REAL store connection. Inside this test's own
+    # transaction (rolled back at the end, so the real row is never really deleted) start
+    # from a clean slate, so tests do not depend on, or disturb, your real connection.
+    session.execute(delete(StoreConnection))
+    session.flush()
     try:
         yield session
     finally:
@@ -104,3 +110,86 @@ def test_the_key_script_creates_the_file_if_missing():
 def test_without_write_the_script_only_explains(capsys):
     assert make_encryption_key.main([]) == 0
     assert "--write" in capsys.readouterr().out
+
+
+# --- reading the Shopify values from the .env file ---
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("https://agentic-chatbot-dev.myshopify.com/", "agentic-chatbot-dev.myshopify.com"),
+        ("http://x.myshopify.com", "x.myshopify.com"),
+        ("  HTTPS://X.myshopify.com// ", "X.myshopify.com"),
+        ("x.myshopify.com", "x.myshopify.com"),
+    ],
+)
+def test_a_pasted_shop_url_is_reduced_to_the_address(typed, expected):
+    assert connect_store.clean_domain_input(typed) == expected
+
+
+@pytest.mark.parametrize("odd", ["evil.com/x", "https://x.myshopify.com/admin", "x.myshopify.com:8080"])
+def test_odd_input_is_left_for_the_strict_address_check_to_refuse(odd, db, cipher):
+    from app.stores.connections import StoreConnectionError
+
+    cleaned = connect_store.clean_domain_input(odd)
+    with pytest.raises(StoreConnectionError):
+        connect_store.connect(db, cipher, project_id=DEFAULT_PROJECT_ID, domain=cleaned, token=TOKEN)
+
+
+def test_values_are_read_from_the_env_file_and_cleaned():
+    with tempfile.TemporaryDirectory() as folder:
+        env_file = Path(folder) / ".env"
+        env_file.write_text(
+            f"OTHER=1\nSHOPIFY_STORE_DOMAIN=https://my-shop.myshopify.com/\nSHOPIFY_STOREFRONT_ACCESS_TOKEN={TOKEN}\n",
+            encoding="utf-8",
+        )
+        assert connect_store.read_from_env_file(env_file) == ("my-shop.myshopify.com", TOKEN)
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["", "SHOPIFY_STORE_DOMAIN=x.myshopify.com\n", f"SHOPIFY_STOREFRONT_ACCESS_TOKEN={TOKEN}\n",
+     "SHOPIFY_STORE_DOMAIN=\nSHOPIFY_STOREFRONT_ACCESS_TOKEN=\n"],
+)
+def test_missing_values_in_the_env_file_are_refused(content):
+    from app.stores.connections import StoreConnectionError
+
+    with tempfile.TemporaryDirectory() as folder:
+        env_file = Path(folder) / ".env"
+        env_file.write_text(content, encoding="utf-8")
+        with pytest.raises(StoreConnectionError):
+            connect_store.read_from_env_file(env_file)
+
+
+def test_a_missing_env_file_is_refused_clearly():
+    from app.stores.connections import StoreConnectionError
+
+    with tempfile.TemporaryDirectory() as folder:
+        with pytest.raises(StoreConnectionError, match="must both be set"):
+            connect_store.read_from_env_file(Path(folder) / "nope.env")
+
+
+# --- erasing the plain-text token after it was saved encrypted ---
+
+
+def test_only_the_token_line_is_removed_from_the_env_file():
+    with tempfile.TemporaryDirectory() as folder:
+        env_file = Path(folder) / ".env"
+        env_file.write_text(
+            f"AI_PROVIDER=gemini\r\nSHOPIFY_STORE_DOMAIN=x.myshopify.com\r\nSHOPIFY_STOREFRONT_ACCESS_TOKEN={TOKEN}\r\nTOKEN_ENCRYPTION_KEY=abc\r\n",
+            encoding="utf-8", newline="",
+        )
+        assert connect_store.erase_token_from_env_file(env_file) is True
+        content = env_file.read_bytes().decode("utf-8")
+    assert TOKEN not in content and "SHOPIFY_STOREFRONT_ACCESS_TOKEN" not in content
+    assert content == "AI_PROVIDER=gemini\r\nSHOPIFY_STORE_DOMAIN=x.myshopify.com\r\nTOKEN_ENCRYPTION_KEY=abc\r\n"  # nothing else touched, line endings kept
+
+
+def test_erasing_when_there_is_no_token_line_changes_nothing():
+    with tempfile.TemporaryDirectory() as folder:
+        env_file = Path(folder) / ".env"
+        env_file.write_text("A=1\nB=2\n", encoding="utf-8")
+        assert connect_store.erase_token_from_env_file(env_file) is False
+        assert env_file.read_text(encoding="utf-8") == "A=1\nB=2\n"
+        assert connect_store.erase_token_from_env_file(Path(folder) / "missing.env") is False

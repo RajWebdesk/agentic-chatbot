@@ -70,7 +70,18 @@ class Settings(BaseSettings):
     # Tool limits (Phase 3). A tool must not run forever or flood the AI with data.
     tool_timeout_seconds: float = 10.0
     tool_max_arguments_chars: int = 4000  # arguments the AI sends to a tool
-    tool_max_result_chars: int = 12000  # data a tool sends back to the AI
+    tool_max_result_chars: int = 16000  # data a tool sends back to the AI
+
+    # Shopify (Phase 4). The API version is part of every request URL, so it must look like
+    # YYYY-MM. Exact stock numbers are hidden from customers unless a store allows them.
+    shopify_api_version: str = "2026-10"
+    shopify_connect_timeout_seconds: float = 3.0
+    shopify_read_timeout_seconds: float = 5.0
+    shopify_max_response_bytes: int = 2_000_000
+    expose_exact_stock: bool = False
+    # Use a project's connected store when it has one. Set to false to force the development
+    # fake store (tests do this, so they never touch your real store connection).
+    commerce_use_real_store: bool = True
 
     # Agent loop limits (Phase 3). They cap cost and stop a confused AI from looping.
     agent_max_tool_rounds: int = 4  # times the AI may ask for tools in one customer message

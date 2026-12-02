@@ -22,6 +22,11 @@ class StoreUnavailableError(CommerceError):
     """The store could not be reached, or answered with an error."""
 
 
+class StoreAuthenticationError(StoreUnavailableError):
+    """The store refused our credentials (revoked or wrong token). The merchant must
+    reconnect the store; retrying will not help."""
+
+
 @runtime_checkable
 class CommerceAdapter(Protocol):
     def search_products(self, criteria: SearchCriteria) -> SearchResult:

@@ -65,7 +65,7 @@ Flow of `POST /api/chat`: validate the request, read recent history for the curr
 - `app/models.py` `StoreConnection` / table `store_connections`: which shop a project uses, with the access token stored only in encrypted form. One store per project and one project per shop; the shop address must be exactly `<name>.myshopify.com` (checked in code and by the database).
 - `app/security/crypto.py`: seals and opens tokens with the key from `TOKEN_ENCRYPTION_KEY`, binding each token to its project, platform and shop.
 - `app/stores/connections.py`: `save_store_connection`, `load_store_credentials` (only for the project the backend resolved) and `disable_store_connection`.
-- The Shopify client and adapter that will use these credentials come next in Phase 4.
+- `app/commerce/shopify/`: the Storefront API client (strict address, redirect, timeout and size rules), the mapping functions and the `ShopifyCommerceAdapter`. `app/commerce/factory.py` picks the project's connected store, and the fake store only in development.
 
 ### Request flow today
 

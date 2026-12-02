@@ -17,4 +17,5 @@ os.environ["GEMINI_MODEL"] = ""
 os.environ["GEMINI_KEY_IS_PAID"] = "false"
 os.environ["AI_REASONING_EFFORT"] = ""
 os.environ["TOKEN_ENCRYPTION_KEY"] = ""  # tests make their own throwaway keys
+os.environ["COMMERCE_USE_REAL_STORE"] = "false"  # tests never use a real store connection
 os.environ["ENVIRONMENT"] = "development"

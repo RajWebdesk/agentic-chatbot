@@ -12,7 +12,7 @@ OUTPUT is always a `ToolResult`: either `data` or a safe `error`.
 """
 
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -50,7 +50,7 @@ class SearchProductsArgs(ToolArgs):
     )
     category: Annotated[SafeText, Field(max_length=50)] | None = Field(
         default=None,
-        description="Optional product category, such as 'footwear', 'shirts' or 'accessories'.",
+        description="Optional product category or type, such as 'shoes' or 'shirts' (use the words the customer used).",
     )
     min_price: float | None = Field(
         default=None, ge=0, le=10_000_000,
@@ -65,6 +65,13 @@ class SearchProductsArgs(ToolArgs):
         default=False, description="True to hide products that are completely sold out."
     )
     limit: int = Field(default=5, ge=1, le=10, description="How many products to return (1 to 10).")
+    sort: Literal["relevance", "price_asc", "price_desc"] = Field(
+        default="relevance",
+        description=(
+            "Order of the results. Use 'price_asc' for 'cheapest' or 'lowest price', 'price_desc' for "
+            "'most expensive', and 'relevance' (the default) otherwise."
+        ),
+    )
 
     @model_validator(mode="after")
     def _price_range_makes_sense(self) -> "SearchProductsArgs":
@@ -75,13 +82,13 @@ class SearchProductsArgs(ToolArgs):
 
 class GetProductDetailsArgs(ToolArgs):
     product_id: ProductId = Field(
-        description="The product id exactly as returned by search_products (for example 'P1001')."
+        description="The product id exactly as returned by search_products (copy it unchanged)."
     )
 
 
 class CheckInventoryArgs(ToolArgs):
     product_id: ProductId = Field(
-        description="The product id exactly as returned by search_products (for example 'P1001')."
+        description="The product id exactly as returned by search_products (copy it unchanged)."
     )
     size: Annotated[SafeText, Field(max_length=30)] | None = Field(
         default=None, description="Optional size to check, written as the product lists it (e.g. 'M' or '9')."

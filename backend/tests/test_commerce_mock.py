@@ -238,3 +238,49 @@ def test_default_project_gets_the_default_catalogue():
 def test_a_project_without_a_store_is_refused_not_given_someone_elses_catalogue():
     with pytest.raises(StoreNotConnectedError):
         get_commerce_adapter(uuid.uuid4())
+
+
+# --- sorting and "there are more" (found by the real-store evaluation) ---
+
+
+def test_sort_by_price_puts_the_cheapest_first_and_the_dearest_first(store):
+    cheapest = search(store, category="footwear", limit=10, sort="price_asc")
+    dearest = search(store, category="footwear", limit=10, sort="price_desc")
+    assert [p.price_from_minor for p in cheapest.products] == sorted(p.price_from_minor for p in cheapest.products)
+    assert dearest.products[0].title == "Classic Leather Formal Shoes"  # Rs 4,999
+    assert cheapest.products[0].title == "FlexiSlip Slip-on Shoes"  # Rs 1,499
+
+
+def test_sorting_by_price_applies_to_keyword_searches_too(store):
+    result = search(store, query="shoes", limit=10, sort="price_asc")
+    prices = [p.price_from_minor for p in result.products]
+    assert prices == sorted(prices)
+
+
+def test_the_result_says_when_more_products_match_than_are_listed(store):
+    assert search(store, category="footwear", limit=2).more_available is True
+    assert search(store, category="footwear", limit=10).more_available is False
+
+
+def test_the_default_order_is_still_by_relevance(store):
+    assert search(store, query="Show me comfortable shoes for daily use").products[0].title == "CloudWalk Comfort Daily Shoes"
+
+
+# --- a category is a soft keyword (found by repeat evaluation runs: category "shoes" found nothing) ---
+
+
+def test_the_category_shoes_finds_products_filed_under_footwear(store):
+    result = search(store, query="black", category="shoes", max_price_minor=200_000)
+    assert titles(result) == ["FlexiSlip Slip-on Shoes", "UrbanStride Canvas Sneakers"]
+
+
+def test_the_exact_category_name_still_works(store):
+    assert {p.category for p in search(store, category="footwear", limit=10).products} == {"footwear"}
+
+
+def test_a_category_that_matches_nothing_gives_no_results_not_everything(store):
+    assert search(store, category="umbrellas").products == []
+
+
+def test_plural_and_capital_letters_in_the_category_do_not_matter(store):
+    assert titles(search(store, category="SHIRTS", limit=10)) == titles(search(store, category="shirt", limit=10))

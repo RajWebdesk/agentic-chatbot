@@ -154,9 +154,24 @@ Store access tokens are encrypted before they are saved. One-time setup, from `b
 ```powershell
 uv run python -m scripts.make_encryption_key --write   # adds TOKEN_ENCRYPTION_KEY to backend/.env (not shown)
 uv run python -m scripts.connect_store --domain your-store.myshopify.com   # asks for the token at a hidden prompt
+uv run python -m scripts.connect_store --from-env      # or: take SHOPIFY_STORE_DOMAIN and SHOPIFY_STOREFRONT_ACCESS_TOKEN from backend/.env
+uv run python -m scripts.connect_store --from-env --erase-from-env   # same, then delete the plain-text token line
 uv run python -m scripts.connect_store --status        # shows whether the token opens correctly (never the token)
 uv run python -m scripts.connect_store --disconnect    # switches the connection off
 ```
+
+Then check the store with read-only queries (it prints the shop, a few products, one product's details and whether stock levels are readable, never the token):
+
+```powershell
+uv run python -m scripts.check_store
+uv run python -m scripts.check_store --query shoes
+```
+
+Set `COMMERCE_USE_REAL_STORE=false` in `backend/.env` to force the built-in fake store (development only). After `--from-env` has stored the token encrypted, delete `SHOPIFY_STOREFRONT_ACCESS_TOKEN` from `backend/.env`: a second plain-text copy only adds risk.
+
+If `check_store` suddenly reports `ACCESS_DENIED` (HTTP 403) for a token that used to work, the token was revoked or rotated on Shopify's side, or the Headless storefront or its permissions changed. Copy the current private token from Sales channels > Headless, put it in `backend/.env` as `SHOPIFY_STOREFRONT_ACCESS_TOKEN`, and run `connect_store --from-env --erase-from-env`.
+
+The evaluation set (section 7b) uses the fake store by default; `--repeat 3` runs each case three times because the AI varies; `--store real` runs it against the connected store, where the shoe and shirt expectations will not match until the store holds matching products.
 
 **Back up `backend/.env` somewhere private.** Without `TOKEN_ENCRYPTION_KEY`, saved tokens cannot be opened and must be entered again. Never paste a token into a chat or a command line. Connect only a development store while the AI key is a free-tier key.
 

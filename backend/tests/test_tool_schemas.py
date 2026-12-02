@@ -143,3 +143,12 @@ def test_results_convert_to_plain_json():
     result = ToolResult.failure(ErrorCode.TIMEOUT, "Took too long.")
     text = json.dumps(result.model_dump(mode="json"))
     assert json.loads(text)["error"]["code"] == "timeout"
+
+
+def test_sort_accepts_only_the_three_known_orders():
+    assert SearchProductsArgs().sort == "relevance"
+    assert SearchProductsArgs(sort="price_asc").sort == "price_asc"
+    assert SearchProductsArgs(sort="price_desc").sort == "price_desc"
+    for bad in ("cheapest", "PRICE_ASC", "", "price", "random()"):
+        with pytest.raises(ValidationError):
+            SearchProductsArgs(sort=bad)

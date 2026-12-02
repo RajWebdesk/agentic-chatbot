@@ -11,6 +11,7 @@ Rules this module keeps:
 import logging
 import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from sqlalchemy import func, select
@@ -144,6 +145,21 @@ def load_store_credentials(
         token_kind=connection.token_kind,
         token=token,
     )
+
+
+def project_has_connected_store(
+    project_id: uuid.UUID, session_factory: Callable[[], Session] | None = None
+) -> bool:
+    """True if this project has an ACTIVE store connection (the token is not opened)."""
+    from app.db import SessionLocal  # imported here to keep this module free of a hard database dependency
+
+    with (session_factory or SessionLocal)() as db:
+        found = db.scalar(
+            select(StoreConnection.id).where(
+                StoreConnection.project_id == project_id, StoreConnection.status == "active"
+            )
+        )
+    return found is not None
 
 
 def disable_store_connection(db: Session, *, project_id: uuid.UUID) -> bool:

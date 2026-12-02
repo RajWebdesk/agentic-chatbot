@@ -69,6 +69,30 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 - Library `cryptography`.
 - 82 new tests (476 backend tests in total).
 
+### Added (Phase 4: Shopify client and adapter)
+- Shopify Storefront client, mapping and adapter (`backend/app/commerce/shopify/`) with strict address, redirect, timeout, size and retry rules; the commerce factory now prefers a project's connected store and uses the fake store only in development.
+- `scripts/check_store.py` to check a connected store with read-only queries.
+- Settings `SHOPIFY_API_VERSION`, `EXPOSE_EXACT_STOCK`, `COMMERCE_USE_REAL_STORE` and Shopify timeouts; `httpx2` is now a declared dependency.
+- 145 new tests (621 backend tests in total), all on a fake Shopify.
+
+### Changed
+- The tools show at most 40 variants of a product and say when more exist; product ids in tool descriptions are store-neutral; the tool result size limit is 16,000 characters.
+
+### Verified live (Shopify dev store)
+- The dev store is connected and checked: shop, products, details and stock levels all work, and an end-to-end run with Gemini answered four questions correctly from real store data (D-053).
+- `scripts.connect_store --from-env` reads the shop address and token from `backend/.env` (a pasted `https://.../` address is cleaned).
+- `evals.run_eval --store mock|real`.
+- Tests no longer depend on the development database holding no store connection (636 backend tests in total).
+
+### Added and fixed (task 4.11: integration tests and the real-store evaluation)
+- 16 end-to-end offline tests with store failures; a 24-case real-store evaluation (`evals/cases_real.py`); `--store`, `--repeat` options for the evaluation runner.
+- Search can sort by price (`sort`) and reports `more_available`, so "cheapest" questions are answered from price-sorted results and truncated lists are not presented as complete.
+- Invented policy documents are no longer served to a real store or outside development.
+- Prompt: language rule taught by example in both directions; do the part you can of a mixed request; never mention internal field names; sort by price for "cheapest".
+- In the fake store a category is a soft keyword (as on Shopify).
+- `connect_store --erase-from-env` removes the plain-text token line after saving it encrypted.
+- 692 backend tests in total.
+
 ## [Phase 2 complete] - 2026-12-01 - Basic AI Chatbot (real OpenAI key and model deferred, D-035)
 
 ### Added

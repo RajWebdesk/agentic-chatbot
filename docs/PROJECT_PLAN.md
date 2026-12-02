@@ -76,17 +76,17 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 ### Phase 4 - Shopify Integration
 **Goal:** Connect to a real Shopify store and replace commerce mock data with API data.
 
-- [ ] 4.1 Research Shopify API requirements and supported access
-- [ ] 4.2 Set up a development/test Shopify store
+- [x] 4.1 Research Shopify API requirements and supported access (D-048, D-053)
+- [x] 4.2 Set up a development/test Shopify store (agentic-chatbot-dev, by the owner)
 - [ ] 4.3 Implement the store authorization/connection flow
 - [x] 4.4 Store credentials securely (encrypted `store_connections`, D-051)
-- [ ] 4.5 Build a Shopify API client
-- [ ] 4.6 Implement a Shopify adapter using the common integration interface
-- [ ] 4.7 Implement product search
-- [ ] 4.8 Implement product details and variants
-- [ ] 4.9 Implement inventory/availability checks where supported
-- [ ] 4.10 Connect Shopify functions to the agent tools
-- [ ] 4.11 Add integration and failure tests
+- [x] 4.5 Build a Shopify API client (verified live on the dev store, D-053)
+- [x] 4.6 Implement a Shopify adapter using the common integration interface (verified live on the dev store, D-053)
+- [x] 4.7 Implement product search (verified live on the dev store, D-053)
+- [x] 4.8 Implement product details and variants (verified live on the dev store, D-053)
+- [x] 4.9 Implement inventory/availability checks where supported (verified live on the dev store, D-053)
+- [x] 4.10 Connect Shopify functions to the agent tools (factory prefers the connected store; checked end to end, D-053)
+- [ ] 4.11 Add integration and failure tests (offline end-to-end and failure tests done; real-store re-run waits for a fresh Shopify token, D-054)
 
 **Deliverables:** Shopify connection, secure credential handling, adapter, real product search/details, normalized API responses.
 **Completion criteria:** The chatbot retrieves accurate products and details from a connected test store and handles API errors safely.

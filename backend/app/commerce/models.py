@@ -9,6 +9,7 @@ money. The `*_display` fields give the AI a ready, correctly formatted price to 
 """
 
 import re
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
@@ -47,7 +48,7 @@ class Variant(BaseModel):
     id: str
     title: str
     options: dict[str, str]  # e.g. {"color": "Black", "size": "9"}
-    price_minor: int = Field(gt=0)
+    price_minor: int = Field(ge=0)  # 0 is allowed: free items exist
     in_stock: bool
     low_stock: bool = False  # in stock, but only a few left
     # Exact count. None unless the store allows showing exact stock ("where permitted").
@@ -67,15 +68,24 @@ class Product(BaseModel):
     image_url: str | None = None
     currency: str
     variants: list[Variant]
+    # True when the store has more variants than were fetched (the list is cut off).
+    variants_truncated: bool = False
+    # The store's own price range, used instead of the listed variants when the list is cut
+    # off. Not shown to the AI (it sees price_from_minor / price_to_minor / price_display).
+    price_range_minor: tuple[int, int] | None = Field(default=None, exclude=True)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def price_from_minor(self) -> int:
+        if self.price_range_minor is not None:
+            return self.price_range_minor[0]
         return min(v.price_minor for v in self.variants)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def price_to_minor(self) -> int:
+        if self.price_range_minor is not None:
+            return self.price_range_minor[1]
         return max(v.price_minor for v in self.variants)
 
     @computed_field  # type: ignore[prop-decorator]
@@ -124,6 +134,8 @@ class SearchCriteria(BaseModel):
     max_price_minor: int | None = Field(default=None, ge=0)
     in_stock_only: bool = False
     limit: int = Field(default=5, ge=1, le=10)
+    # "relevance" = best match first; "price_asc" = cheapest first; "price_desc" = dearest first.
+    sort: Literal["relevance", "price_asc", "price_desc"] = "relevance"
 
 
 class SearchResult(BaseModel):
@@ -132,6 +144,9 @@ class SearchResult(BaseModel):
     # False when no product matched every search word, so the products returned match
     # only some words. The assistant must say so instead of presenting them as exact.
     exact_match: bool = True
+    # True when more products matched than are listed. Without sorting by price, the products
+    # shown are NOT necessarily the cheapest or the best, so nothing may be claimed about that.
+    more_available: bool = False
 
 
 class InventoryInfo(BaseModel):

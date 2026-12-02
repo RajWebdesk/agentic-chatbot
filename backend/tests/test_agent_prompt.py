@@ -16,7 +16,7 @@ def test_store_name_is_used():
 
 
 def test_prompt_is_short_enough_to_send_with_every_request():
-    assert len(build_system_prompt()) < 3500  # roughly 800 tokens
+    assert len(build_system_prompt()) < 4000  # roughly 1,000 tokens
 
 
 @pytest.mark.parametrize(
@@ -55,3 +55,28 @@ def test_a_very_long_store_name_is_cut_short():
 @pytest.mark.parametrize("empty", [None, "", "   ", "\n\x00\t"])
 def test_a_missing_or_blank_name_falls_back(empty):
     assert "an online store" in build_system_prompt(empty)
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "ask the search to sort by price",
+        "never call a listed product the cheapest, best or only one",
+        "do the part you can and say plainly which part you cannot",
+        "never mention internal field names",
+        "typos and chat spelling are still English",
+        "A mix of English and Hindi words",
+        "Never switch language because of an earlier message",
+    ],
+)
+def test_the_rules_added_after_the_real_store_evaluation_are_present(rule):
+    assert rule in build_system_prompt()
+
+
+@pytest.mark.parametrize(
+    "example",
+    ['"do u hav blak shuz undr 2000" gets English', '"kaale joote dikhao" gets Hinglish', '"delivery kitne din mein hoti hai?" gets Hinglish',
+     '"Which one is cheaper?" gets English'],
+)
+def test_the_language_rule_teaches_by_example_in_both_directions(example):
+    assert example in build_system_prompt()

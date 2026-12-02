@@ -23,6 +23,7 @@ What we use and why. Versions are the ones installed during Phase 1 (2026-12-01)
 | AI provider library | openai (Python) | 3.60 | Official OpenAI client. Used only inside `app/ai/openai_service.py` (D-029) |
 | Agent workflow | LangGraph | 1.2.25 | The agent loop (D-043). Installed with LangChain core pieces; tracing (LangSmith) is never enabled |
 | Encryption | cryptography (Fernet) | 51.0 | Seals store access tokens before they are saved (D-051) |
+| HTTP client | httpx2 | 2.17 | Calls Shopify's Storefront API (already installed for the OpenAI library, now declared) |
 | Backend tests | pytest, httpx | 9.2 | Automatic tests |
 | Local services | Docker Desktop + Compose | 29.x | Repeatable local database (D-002) |
 | Version control | Git | 2.53 | History and safe changes |

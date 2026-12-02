@@ -390,3 +390,34 @@ def test_logs_never_contain_customer_text(ctx, caplog):
     assert "another-private-question" not in caplog.text
     assert "tool=search_products ok=True" in caplog.text
 
+
+
+# --- found by the real-store evaluation: "cheapest" must not be answered from a relevance-ordered list ---
+
+
+def test_the_search_tool_can_sort_by_price(ctx):
+    result = run(ctx, "search_products", {"category": "footwear", "sort": "price_asc", "limit": 3}).result
+    prices = [p["price_from_minor"] for p in result.data["products"]]
+    assert prices == sorted(prices) and result.data["products"][0]["title"] == "FlexiSlip Slip-on Shoes"
+
+
+def test_the_tool_warns_when_more_products_exist_than_are_listed(ctx):
+    result = run(ctx, "search_products", {"category": "footwear", "limit": 2}).result
+    note = result.data["note"]
+    assert result.data["more_available"] is True
+    assert "More products match" in note and "NOT by price" in note and "cheapest" in note
+
+
+def test_the_warning_names_the_price_order_when_sorted_by_price(ctx):
+    result = run(ctx, "search_products", {"category": "footwear", "limit": 2, "sort": "price_asc"}).result
+    assert "cheapest first" in result.data["note"]
+
+
+def test_no_warning_when_everything_matching_is_listed(ctx):
+    result = run(ctx, "search_products", {"category": "footwear", "limit": 10}).result
+    assert result.data["more_available"] is False and "note" not in result.data
+
+
+def test_both_notes_can_appear_together(ctx):
+    result = run(ctx, "search_products", {"query": "black umbrella", "limit": 1}).result
+    assert "not exact" in result.data["note"] and "More products match" in result.data["note"]

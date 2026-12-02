@@ -6,7 +6,7 @@ from collections.abc import Iterator
 
 import pytest
 from cryptography.fernet import Fernet
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -33,6 +33,11 @@ def db() -> Iterator[Session]:
     connection = engine.connect()
     outer = connection.begin()
     session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    # Your development database may hold a REAL store connection. Inside this test's own
+    # transaction (rolled back at the end, so the real row is never really deleted) start
+    # from a clean slate, so tests do not depend on, or disturb, your real connection.
+    session.execute(delete(StoreConnection))
+    session.flush()
     try:
         yield session
     finally:

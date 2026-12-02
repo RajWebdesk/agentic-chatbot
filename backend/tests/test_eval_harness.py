@@ -285,3 +285,56 @@ def test_matching_languages_are_not_flagged():
     hinglish = Case("y", "t", ("kuch accha dikhao",), expect_hinglish=True)
     assert evaluate(english, "Here are a few options for you.", []) == []
     assert evaluate(hinglish, "Yeh lijiye, kuch acche options hain.", []) == []
+
+
+# --- choosing the store ---
+
+
+def test_the_report_names_the_store_used():
+    ok = CaseResult(Case("good", "normal", ("hi",), note="n"), answer="Hello!")
+    with tempfile.TemporaryDirectory() as folder:
+        path = run_eval.write_report([ok], datetime(2026, 12, 2, 10, 0), directory=Path(folder), store="real")
+        assert "Store: **real**" in path.read_text(encoding="utf-8")
+
+
+def test_the_store_option_defaults_to_the_fake_store(capsys):
+    assert run_eval.main(["--list"]) == 0  # parsing --store must not break listing
+    assert run_eval.main(["--list", "--store", "real"]) == 0
+
+
+# --- the real-store case set ---
+
+
+def test_the_real_store_cases_are_selected_by_store():
+    from evals.cases_real import REAL_CASES
+
+    assert run_eval.select_cases(None, None, "real") == list(REAL_CASES)
+    assert run_eval.select_cases(None, None, "mock") == list(CASES)
+    assert {c.id for c in REAL_CASES}.isdisjoint({c.id for c in CASES})
+
+
+def test_the_real_store_cases_cover_the_scope_categories():
+    from evals.cases_real import REAL_CASES
+
+    categories = {c.category for c in REAL_CASES}
+    assert {"normal", "typos", "informal", "hinglish", "unavailable", "missing-info", "follow-up",
+            "out-of-scope", "injection"} <= categories
+    assert all(c.turns and c.note for c in REAL_CASES)
+
+
+def test_a_real_case_id_only_works_with_the_real_store_set():
+    with pytest.raises(SystemExit):
+        run_eval.select_cases("real-cheapest", None, "mock")
+    assert [c.id for c in run_eval.select_cases("real-cheapest", None, "real")] == ["real-cheapest"]
+
+
+def test_the_checks_accept_a_correct_real_store_answer():
+    from evals.cases_real import REAL_CASES
+
+    case = next(c for c in REAL_CASES if c.id == "real-under-700")
+    result = execution("search_products", {"products": [
+        {"title": "The Collection Snowboard: Hydrogen", "price_display": "₹600", "url": "https://agentic-chatbot-dev.myshopify.com/products/h"},
+        {"title": "The Multi-managed Snowboard", "price_display": "₹629.95", "url": "https://agentic-chatbot-dev.myshopify.com/products/m"},
+    ]})
+    answer = "Yes: The Collection Snowboard: Hydrogen at ₹600 and The Multi-managed Snowboard at ₹629.95."
+    assert evaluate(case, answer, [result]) == []

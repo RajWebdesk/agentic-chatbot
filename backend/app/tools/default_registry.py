@@ -24,8 +24,9 @@ def build_default_registry() -> ToolRegistry:
                 "Search the store's product catalogue by keywords and optional filters "
                 "(category, price range, in-stock only). Use it whenever the customer asks "
                 "about products, prices, availability or recommendations. Returns product "
-                "ids to use with the other tools. Quote prices exactly as given in "
-                "price_display. Never mention products that are not in the results."
+                "ids to use with the other tools. For 'cheapest' or 'most expensive' questions set "
+                "sort to price_asc or price_desc. Quote prices exactly as given in price_display. "
+                "Never mention products that are not in the results."
             ),
             args_model=SearchProductsArgs,
             handler=commerce_tools.search_products,
@@ -61,7 +62,7 @@ def build_default_registry() -> ToolRegistry:
             description=(
                 "Search the store's own policies and information (returns, refunds, "
                 "shipping, warranty, payments, contact). Use it for any question about the "
-                "store's rules. Answer ONLY from the snippets returned and say which "
+                "store's rules, never for questions about products. Answer ONLY from the snippets returned and say which "
                 "document they came from; if nothing is found, say you do not have that "
                 "information."
             ),
