@@ -14,6 +14,7 @@ from app.agent.loop import run_agent
 from app.agent.prompts import build_system_prompt
 from app.ai.base import AIService
 from app.ai.factory import get_ai_service
+from app.ai.model_settings import describe_sampling
 from app.ai.types import AIServiceError, ChatMessage
 from app.config import settings
 from app.models import DEFAULT_PROJECT_ID
@@ -34,6 +35,7 @@ def describe_settings() -> list[str]:
         f"environment:       {settings.environment}",
         f"max output tokens: {settings.ai_max_output_tokens}",
         f"reasoning effort:  {settings.ai_reasoning_effort or '(not set)'}",
+        f"sampling:          {describe_sampling(provider, model, settings.ai_temperature, settings.ai_top_p)}",
     ]
     if provider == "gemini":
         lines.append(f"key declared paid: {settings.gemini_key_is_paid}")

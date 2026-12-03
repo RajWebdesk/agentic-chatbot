@@ -284,7 +284,13 @@ def test_files_are_saved_read_and_deleted(storage):
         storage.read(key)
 
 
-@pytest.mark.parametrize("key", ["../outside.txt", "a/../../outside.txt", "/etc/passwd", "..\\..\\x.txt"])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "../outside.txt", "a/../../outside.txt", "/etc/passwd", "..\\..\\x.txt", "a\\b.txt",
+        "", ".", "a//b.txt", "a/./b.txt", "a/b.txt/", "bad\x00name.txt", "C:/Windows/x.txt",
+    ],
+)
 def test_a_key_cannot_point_outside_the_storage_folder(storage, key):
     with pytest.raises(ValueError):
         storage.save(key, b"x")

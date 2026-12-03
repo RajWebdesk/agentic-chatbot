@@ -25,7 +25,7 @@ What we use and why. Versions are the ones installed during Phase 1 (2026-12-01)
 | Encryption | cryptography (Fernet) | 51.0 | Seals store access tokens before they are saved (D-051) |
 | HTTP client | httpx2 | 2.17 | Calls Shopify's Storefront API (already installed for the OpenAI library, now declared) |
 | Backend tests | pytest, httpx | 9.2 | Automatic tests |
-| Local services | Docker Desktop + Compose | 29.x | Repeatable local database (D-002) |
+| Local services | Docker Desktop + Compose | 29.x | Repeatable local database (D-002) and, since D-066, the Linux container the backend runs in (Windows Smart App Control blocks some unsigned compiled Python packages) |
 | Version control | Git | 2.53 | History and safe changes |
 
 ## Planned (not installed yet)

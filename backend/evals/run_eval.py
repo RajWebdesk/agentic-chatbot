@@ -122,6 +122,8 @@ def write_report(
         f"# Evaluation report {started:%Y-%m-%d %H:%M}",
         "",
         f"- Provider / model: **{settings.ai_provider} / {model}**",
+        f"- Sampling: {describe_sampling(settings.ai_provider, model, settings.ai_temperature, settings.ai_top_p)}"
+        f"; max output tokens {settings.ai_max_output_tokens}; reasoning effort {settings.ai_reasoning_effort or 'not set'}",
         f"- Store: **{store}**",
         f"- Cases run: {len(results)}  |  PASS {counts['PASS']}  REVIEW {counts['REVIEW']}  "
         f"FAIL {counts['FAIL']}  ERROR {counts['ERROR']}",

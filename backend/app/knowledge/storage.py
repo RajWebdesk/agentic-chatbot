@@ -22,6 +22,13 @@ class LocalFileStorage:
         return f"{project_id}/{document_id}.{kind}"
 
     def _path(self, key: str) -> Path:
+        # Refuse anything that is not a plain relative path made of safe parts, the same way on every
+        # operating system (a backslash is a folder separator on Windows but an ordinary character on
+        # Linux, so the check below alone would behave differently).
+        parts = key.split("/")
+        # (A colon is a drive letter or a hidden file stream on Windows; our keys never need one.)
+        if not key or "\\" in key or ":" in key or "\x00" in key or any(part in ("", ".", "..") for part in parts):
+            raise ValueError("storage key is not a plain relative path")
         root = self._root.resolve()
         path = (root / key).resolve()
         if root != path and root not in path.parents:

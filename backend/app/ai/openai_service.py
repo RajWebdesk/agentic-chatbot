@@ -11,6 +11,7 @@ from typing import Any
 
 import openai
 
+from app.ai.model_settings import GenerationParams
 from app.ai.prompts import BASIC_SYSTEM_PROMPT
 from app.ai.types import (
     AIConfigError,
@@ -65,11 +66,14 @@ class OpenAIService:
         base_url: str | None = None,
         send_store_flag: bool = True,
         reasoning_effort: str | None = None,
+        generation: GenerationParams | None = None,
     ) -> None:
         self.model = model
         self.max_output_tokens = max_output_tokens
         self.send_store_flag = send_store_flag
         self.reasoning_effort = reasoning_effort
+        # Sampling settings that are set and supported by the model (see app/ai/model_settings.py).
+        self.generation = generation or GenerationParams()
         # `client` can be injected in tests (with a fake network). max_retries=1 keeps
         # worst-case waiting time and cost low.
         self.client = client or openai.OpenAI(
@@ -100,6 +104,7 @@ class OpenAIService:
             request["store"] = False  # ask OpenAI not to keep these conversations for its own use
         if self.reasoning_effort:
             request["reasoning_effort"] = self.reasoning_effort
+        request.update(self.generation.for_request())
         if tools:
             request["tools"] = [dict(tool) for tool in tools]
 

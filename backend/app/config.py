@@ -11,7 +11,7 @@ Two files are read (the second one wins if a value appears in both):
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -55,6 +55,13 @@ class Settings(BaseSettings):
     # Optional: "minimal", "low", "medium" or "high". Leave unset for models that do not
     # support it.
     ai_reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
+    # Optional sampling settings (Scope V2 5.4). Unset means "the provider's own default", which is
+    # what the project used until now. They are sent only when set AND the model accepts them
+    # (app/ai/model_settings.py). A low temperature (for example 0.2) makes answers steadier; some
+    # models, such as Gemini 3, work best at their default, so change one setting at a time and
+    # re-run the evaluation (it prints the settings in its report).
+    ai_temperature: float | None = Field(default=None, ge=0, le=2)
+    ai_top_p: float | None = Field(default=None, gt=0, le=1)
 
     # Key that seals store access tokens before they are saved in the database (Fernet).
     # Create one with: uv run python -m scripts.make_encryption_key --write
@@ -126,6 +133,8 @@ class Settings(BaseSettings):
         "ai_reasoning_effort",
         "token_encryption_key",
         "knowledge_embedding_model",
+        "ai_temperature",
+        "ai_top_p",
         mode="before",
     )
     @classmethod

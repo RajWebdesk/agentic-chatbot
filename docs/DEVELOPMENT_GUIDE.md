@@ -2,6 +2,8 @@
 
 How to set up and run the project on your own computer (Windows, PowerShell).
 
+> **The backend runs in Docker (D-066).** Windows Smart App Control can refuse unsigned compiled Python packages, so the backend, the tests, migrations, scripts and evaluations run in a Linux container started with `docker compose`. Wherever this guide shows `uv run python -m something`, run `docker compose run --rm backend python -m something` instead (from the repository root). The frontend still runs directly on Windows. Add or update Python packages with `uv add ...` on Windows, then run `docker compose build backend`.
+
 ## 1. What you need installed
 
 | Tool | Version | Check with |
@@ -32,13 +34,14 @@ docker compose up -d
 
 The first run downloads the image (about 650 MB on disk). Check it is healthy with `docker ps`.
 
-**Step 3. Install backend libraries and create the tables**
+**Step 3. Build the backend image and create the tables** (from the repository root)
 
 ```powershell
-cd backend
-uv sync
-uv run python -m alembic upgrade head
+docker compose build backend
+docker compose run --rm backend python -m alembic upgrade head
 ```
+
+The first build downloads the Linux Python image and the locked packages (about 100 MB) and takes a minute or two; later builds are cached until `pyproject.toml` or `uv.lock` changes.
 
 **Step 4. Install frontend libraries**
 
@@ -51,11 +54,13 @@ npm install
 
 Use two terminals.
 
-**Terminal 1: backend** (from `backend/`)
+**Terminal 1: backend** (from the repository root; runs in Docker with auto-reload)
 
 ```powershell
-uv run uvicorn app.main:app --reload --port 8000
+docker compose up backend
 ```
+
+It starts the database too if it is not running. Edits to files in `backend/app` reload the server by themselves (file changes are checked by polling, so a reload can take a few seconds). Add `-d` to run it in the background and `docker compose logs -f backend` to read its output.
 
 **Terminal 2: frontend** (from `frontend/`)
 
@@ -80,8 +85,8 @@ Useful addresses:
 ## 4. Tests and checks
 
 ```powershell
-# Backend (from backend/). Needs the database running.
-uv run python -m pytest
+# Backend (from the repository root, in Docker). Needs the database running.
+docker compose run --rm backend python -m pytest -q
 
 # Frontend (from frontend/)
 npm run lint
@@ -99,11 +104,11 @@ npx tsc --noEmit
 Tables are changed through **Alembic migrations**, never by editing the database by hand.
 
 1. Edit or add a model in `backend/app/models.py`.
-2. From `backend/`: `uv run python -m alembic revision --autogenerate -m "describe the change"`
+2. From the repository root: `docker compose run --rm backend python -m alembic revision --autogenerate -m "describe the change"`
 3. Open the new file in `backend/migrations/versions/` and read it. Fix anything wrong. Extensions need manual lines.
-4. Apply it: `uv run python -m alembic upgrade head`
+4. Apply it: `docker compose run --rm backend python -m alembic upgrade head`
 
-We call Alembic through `python -m` because the plain `alembic` launcher can be blocked by Windows Application Control (see D-009 in `DECISIONS.md`).
+We call Alembic through `python -m` (see D-009 in `DECISIONS.md`); since D-066 it runs inside the Docker container.
 
 ## 7. Settings and secrets
 
@@ -202,3 +207,19 @@ Start the backend and frontend as usual, then open `http://localhost:3000/knowle
 - Settings are `KNOWLEDGE_*` in `config.py` (limits, chunk size, similarity cut-off). Changing the embedding model means existing documents must be re-embedded (scores are not comparable between models).
 - The evaluation runner (`evals.run_eval`) ignores uploaded documents on purpose, so its results do not depend on what is in your development database.
 - Tests: `uv run python -m pytest tests/test_knowledge_ingest.py tests/test_knowledge_store.py tests/test_knowledge_api.py -q`.
+
+## Running the backend in Docker (D-066)
+
+| Task | Command (from the repository root) |
+|---|---|
+| Database only | `docker compose up -d` |
+| Backend with auto-reload on <http://localhost:8000> | `docker compose up backend` (add `-d` for the background; `docker compose logs -f backend`) |
+| Stop the backend | `Ctrl+C`, or `docker compose stop backend` |
+| Tests | `docker compose run --rm backend python -m pytest -q` |
+| Any script or evaluation | `docker compose run --rm backend python -m scripts.check_store` (same for `check_ai`, `connect_store`, `evals.run_eval`) |
+| Rebuild after changing `pyproject.toml` or `uv.lock` | `docker compose build backend` |
+| Open a shell inside the container | `docker compose run --rm backend bash` |
+
+How it is wired: `backend/Dockerfile` builds a Linux Python 3.12 image with the packages from `uv.lock` (the source is not copied in); `docker-compose.yml` mounts `backend/` at `/app`, so your edits, `backend/.env` and uploaded files are the same ones you see on Windows; the packages live in `/opt/venv`; the container reaches the database as `db`; the API is published on `127.0.0.1:8000` only; the repository-root `.env` is mounted read-only. Interactive scripts (such as `connect_store`, which asks for a token at a hidden prompt) work with `docker compose run`.
+
+If something fails: `docker compose build backend --no-cache` rebuilds the image from scratch; `docker compose logs backend` shows the server output; a "port is already allocated" error means another program is using port 8000.

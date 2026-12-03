@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "backend",
-      "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "--directory", "backend", "uvicorn", "app.main:app", "--reload", "--port", "8000"],
+      "runtimeExecutable": "docker",
+      "runtimeArgs": ["compose", "up", "backend"],
       "port": 8000
     },
     {

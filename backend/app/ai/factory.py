@@ -2,6 +2,7 @@
 
 from app.ai.base import AIService
 from app.ai.fake import FakeAIService
+from app.ai.model_settings import resolve_generation_params
 from app.ai.types import AIConfigError
 from app.config import settings
 
@@ -34,6 +35,9 @@ def get_ai_service() -> AIService:
             timeout_seconds=settings.ai_timeout_seconds,
             max_output_tokens=settings.ai_max_output_tokens,
             reasoning_effort=settings.ai_reasoning_effort,
+            generation=resolve_generation_params(
+                settings.ai_provider, settings.openai_model, settings.ai_temperature, settings.ai_top_p
+            ),
         )
 
     if settings.ai_provider == "gemini":
@@ -59,6 +63,9 @@ def get_ai_service() -> AIService:
             base_url=GEMINI_BASE_URL,
             send_store_flag=False,  # OpenAI-only option; not part of Gemini's compatibility layer
             reasoning_effort=settings.ai_reasoning_effort,
+            generation=resolve_generation_params(
+                settings.ai_provider, settings.gemini_model, settings.ai_temperature, settings.ai_top_p
+            ),
         )
 
     raise AIConfigError(f"Unknown AI provider: {settings.ai_provider!r}")
