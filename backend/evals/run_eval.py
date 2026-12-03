@@ -194,6 +194,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     settings.commerce_use_real_store = args.store == "real"
+    # The cases are written against KNOWN data (the invented policies, or no policies for the real
+    # store). Documents someone uploaded to the development database would change the answers and
+    # make results depend on that database, so an evaluation never uses them.
+    settings.knowledge_use_uploaded_documents = False
     started = datetime.now()
     print(f"Running {len(cases)} cases with {settings.ai_provider} and the {args.store} store "
           f"(delay {args.delay}s between cases)\n", flush=True)

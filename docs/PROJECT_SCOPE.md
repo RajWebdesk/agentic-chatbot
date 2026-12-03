@@ -1,202 +1,359 @@
-# Central AI Commerce Assistant Platform - Project Scope
+# Central AI Commerce Assistant Platform - Project Scope (V2)
 
-> Source: Google Doc "Agentic Chatbot Scope" (Scope tab). This file is the working copy in the repo.
+> Source: Google Doc "Agentic Chatbot Scope", tab **Scope V2**. This file is the working copy in the repo.
+> **Adopted as the project baseline on 2026-12-03 (D-060).** It replaces the first version of the scope, which stays available in Git history. A comparison with what was built is in `SCOPE_V2_GAP_ANALYSIS.md`.
 > Changes to scope must be recorded in `DECISIONS.md`.
+
+Purpose: Define what the platform must do and the requirements Claude must implement. Claude is the AI-assisted development partner responsible for designing and building the software, including internal prompts, tool definitions, schemas, workflows, integrations, and tests. The project owner provides product direction, reviews decisions, and approves significant changes; the owner is not expected to manually build these internal components.
+
+This revision retains the original scope and clarifies model selection, agent behaviour, tool/MCP implementation, request identification, tenant isolation, PostgreSQL/pgvector, and hallucination prevention.
 
 ## 1. Project Overview
 
-We are building a central AI-powered customer support and shopping assistant platform for e-commerce businesses.
+We are building a central AI-powered customer support and shopping assistant platform for e-commerce businesses. Multiple businesses connect their online stores and install an AI chatbot on their websites. The assistant helps customers discover products, understand product details, get answers from business policies and documents, and later complete supported commerce and support actions.
 
-The platform allows multiple businesses to connect their online stores and use an AI chatbot on their websites. The AI helps customers find products, understand product details, answer questions about policies, and eventually perform actions such as checking orders, adding products to carts, and managing customer requests.
-
-Instead of building a separate chatbot for every business, we build one central AI system that serves multiple businesses and projects.
-
-Each business has its own project, store connection, knowledge base, chatbot configuration, conversations, and permissions. The system ensures that information belonging to one business is never exposed to another business.
+One central AI agent and backend will serve multiple businesses. Each business is represented as a separate project with its own store connection, platform, knowledge base, chatbot configuration, conversations, users, permissions, and activity records. All project data and actions must remain isolated.
 
 ## 2. Project Objectives
 
 - Build one reusable central AI agent for multiple e-commerce businesses.
-- Allow businesses to connect their e-commerce stores.
-- Provide customers with an AI-powered shopping and support experience.
-- Allow the AI to search products and retrieve accurate information from live store data.
+
+- Support Shopify, BigCommerce, and Magento / Adobe Commerce through modular integrations.
+
+- Allow each business to connect its store and install a chatbot on its website.
+
+- Provide natural-language product discovery and customer support.
+
+- Retrieve live commerce information from the connected store rather than model memory.
+
 - Allow businesses to upload documents and create project-specific knowledge bases.
-- Support multiple projects without mixing data.
-- Provide a dashboard to manage projects, integrations, knowledge, chatbot settings, and conversations.
-- Build a modular architecture that allows additional e-commerce platforms and capabilities to be added later.
+
+- Maintain conversation context for follow-up requests.
+
+- Build an extensible tool system for approved backend actions.
+
+- Support multiple projects without cross-project data access or leakage.
+
+- Provide a dashboard for projects, integrations, knowledge, chatbot settings, conversations, teams, and usage.
+
+- Develop incrementally with Claude, reviewing and testing each task.
 
 ## 3. Target Users
 
-- **A. Platform Administrators** - manage and maintain the central AI platform: projects, system activity, errors, integrations.
-- **B. Business Owners and Project Administrators** - connect their store, upload knowledge documents, configure their chatbot, review customer conversations.
-- **C. Support Team Members** - assist customers and monitor conversations. Access is limited by assigned project and role.
-- **D. Online Store Customers** - visitors of a connected website who use the chatbot to find products, ask questions, understand policies, and get support.
+### 3.1 Platform Administrators
+
+Manage the central platform, oversee projects and integrations, monitor activity, and review errors.
+
+### 3.2 Business Owners and Project Administrators
+
+Connect stores, manage project settings, upload knowledge, configure the chatbot, and review conversations.
+
+### 3.3 Support Team Members
+
+Review assigned project conversations and assist customers according to their roles and permissions.
+
+### 3.4 Online Store Customers
+
+Use the embedded chatbot to find products, ask questions, understand policies, and receive support.
 
 ## 4. Core Product Concept
 
-One central AI agent connected to project-specific context, knowledge, tools, and integrations.
+The platform uses one central AI agent connected to trusted project context, project-specific tools, knowledge, and store integrations. The backend, not the LLM, identifies and validates the project, platform, customer/session context, and permissions for each request.
 
-The central AI agent does not decide which business's data it can access. The backend identifies the project using the chatbot's project identifier and validated request context. It loads the correct store connection, knowledge base, configuration, conversation history, and permissions before processing the request. The AI operates within this trusted project context.
+Before a request reaches the agent, the backend resolves the widget identifier, allowed website origin, session, and associated project using trusted server-side mappings. It loads the correct platform connection, credentials, project settings, knowledge access, conversation history, and permissions. The agent operates only within this validated context.
 
 ## 5. Functional Scope
 
-### 5.1 Multi-Project Management
-Each project has its own: unique project ID; business name and details; e-commerce platform; store integration and credentials; knowledge base and uploaded documents; chatbot configuration; conversations and message history; users and roles; usage and activity records.
+### 5.1 Multi-Platform and Multi-Project Management
 
-The architecture must support more projects without a separate application or AI agent per project.
+The platform must support multiple e-commerce platforms, with multiple independent businesses/projects connected to each platform.
 
-### 5.2 User Authentication and Project Access
-- Authenticated dashboard users.
-- Users may belong to one or multiple projects.
-- Roles such as Owner, Admin, Support.
-- Permissions enforced by the backend.
-- Users can only view or modify projects they have been granted access to.
-- Project switching for users with access to multiple projects.
+| **Platform** | **Project support** | **Delivery** |
+| :-: | :-: | :-: |
+| Shopify | Multiple independent businesses | First integration / MVP |
+| BigCommerce | Multiple independent businesses | Later phase |
+| Magento / Adobe Commerce | Multiple independent businesses | Later phase |
 
-### 5.3 E-commerce Platform Integrations
-Intended platforms: Shopify, Magento / Adobe Commerce, BigCommerce.
+Each project has its own unique ID, business details, platform type, store connection and credentials, knowledge base, chatbot configuration, conversations, users, roles, permissions, usage records, and activity logs. Projects use the same central application and agent without sharing private data.
 
-Use official APIs and supported authorization methods wherever possible. A modular adapter architecture lets the central AI use common tools without knowing each platform's API. **The first integration is Shopify.** Magento and BigCommerce come in later phases.
+### 5.2 Request, Project, Platform, and User Identification
 
-### 5.4 Central AI Agent
-The agent can: understand natural language; handle spelling mistakes and informal messages; use context from previous messages; identify intent; ask clarifying questions; decide whether a tool is needed; call tools with appropriate arguments; interpret tool results; give understandable answers; avoid unsupported claims when information is unavailable.
+For every chatbot request, the system must identify and validate:
 
-It is not limited to fixed Q&A patterns. Behaviour is controlled through instructions, tool definitions, project context, workflows, permissions, and validation.
+- Platform: Shopify, BigCommerce, or Magento.
 
-### 5.5 AI Tools
-Initial tools: product search; product details retrieval; product availability / inventory checking; knowledge base search.
+- Project/business: the exact business/store project connected to the chatbot.
 
-Later tools: order lookup; cart management; add to cart; checkout assistance; order tracking; order cancellation eligibility; customer support escalation.
+- Customer/user: authenticated customer identity where available, or the correct anonymous/session identity.
 
-The backend validates tool requests and enforces authorization before execution. The AI does not directly execute external operations or access credentials.
+- Conversation: the conversation and relevant message history belonging to that project and customer/session.
 
-### 5.6 Product Search and Shopping Assistance
-Customers search in natural language, for example:
-- Find black shoes under ₹2,000.
-- Show me comfortable shoes for daily use.
-- Do you have this shirt in medium?
-- Show me products similar to this one.
-- Which product is cheaper?
+The backend resolves this context using trusted server-side mappings and validated widget, origin, and session information. The LLM must never choose or change the project, platform, customer identity, credentials, or authorization scope.
 
-Real product data comes from the connected store: name, description, price, images, variants, product URL, availability, inventory (where permitted). The AI only presents product information supported by the actual store data returned.
+### 5.3 Authentication and Project Access
 
-### 5.7 Project-Specific Knowledge Base
-Each project has its own logically isolated knowledge base.
+Dashboard users must authenticate and may belong to one or more projects. Initial roles include Owner, Admin, and Support. Backend authorization enforces what each user can view or change. Users may switch only between projects to which they have access.
 
-Upload formats: PDF, DOCX, TXT (other formats later). Content may include FAQs, return/refund/shipping policies, warranty information, product manuals, business-specific instructions.
+### 5.4 Central LLM and AI Agent
 
-Processing: extract text, split into chunks, generate embeddings, store with project and document metadata. When a customer asks a question, relevant content from the correct project's knowledge base is retrieved to generate a grounded answer. The AI must not invent policies or use another project's documents.
+The platform uses an existing pretrained LLM. We are not training a foundation model from scratch. A reusable provider layer must allow the runtime model to be changed or compared without redesigning the application.
 
-### 5.8 Retrieval-Augmented Generation (RAG)
-1. Customer asks a question.
-2. The question is converted into an embedding.
-3. The database searches for relevant document chunks.
-4. Results are restricted to the correct project.
-5. Relevant content is given to the AI.
-6. The AI answers using the retrieved information.
+- Initial development/testing: Gemini free-tier models, subject to availability and usage limits.
 
-Source information should be supported so answers can be traced to documents.
+- Intended production direction: OpenAI models.
 
-### 5.9 Chatbot Widget
-An embeddable widget that is easy to install, identifies the correct project, sends messages to the backend, displays AI responses, supports in-session conversation history, has loading and error states, is clean and responsive on desktop and mobile. **The widget must not contain secret API credentials.**
+- Provider and model selection must be configurable.
 
-### 5.10 Conversation Management
-Conversations are stored and tied to the correct project. Records may include: conversation ID; project ID; session or customer identifier; messages; message roles; timestamps; tool calls; relevant tool results; conversation status. Project administrators can view conversations from their own projects in the dashboard.
+- Model settings such as provider, model identifier, temperature, token limits, and supported generation parameters must be managed by the application.
 
-### 5.11 Dashboard
-Sections, built gradually: Overview, Projects, Store Integrations, Knowledge Base, Chatbot Settings, Conversations, Team Members, Usage and Analytics, Platform Settings. Only the sections needed for the current phase are implemented.
+- Claude is the development assistant used to build the product; it is not the runtime LLM unless separately selected.
+
+Claude must implement the system prompt/instructions, tool definitions and descriptions, parameter schemas, tool-calling flow, conversation-context handling, response formats, and supporting backend logic. The project owner provides requirements and reviews the implementation; the owner is not expected to manually write these technical components.
+
+### 5.5 Agent Behaviour and System Instructions
+
+Claude must build and maintain the central agent instructions as part of the application. They define the agent's role, responsibilities, limits, task handling, security rules, tool-use rules, clarification behaviour, hallucination safeguards, and response format.
+
+- Understand natural-language requests, spelling mistakes, informal wording, and supported languages such as English and Hinglish.
+
+- Use relevant conversation history for follow-up questions.
+
+- Identify intent and decide whether an approved tool is needed.
+
+- Ask clear questions when required details are missing or requests are ambiguous.
+
+- Do not invent facts, live store information, tool results, policies, or completed actions.
+
+- Use only tools and project context made available by the backend.
+
+- Follow project-specific configuration without allowing it to override platform security rules.
+
+- Return consistent responses and clearly communicate uncertainty, unavailable information, and errors.
+
+The application should support structured response types where useful, such as normal answers, clarification requests, product results, tool failures, and confirmed action outcomes. Claude designs and implements the exact schemas during development.
+
+### 5.6 Conversation Context and History
+
+Persist conversations and messages and provide relevant prior context to the LLM for follow-up requests. History must be scoped to the correct project and customer/session. Manage context length through appropriate history selection, summarization, or truncation rather than sending unlimited history on every request.
+
+### 5.7 Tool System and MCP
+
+The agent performs approved tasks through a reusable tool system. Claude designs and implements tools in code from these product requirements. The project owner is not expected to manually create Python functions, tool descriptions, schemas, or MCP definitions.
+
+Tools will use backend-controlled Python functions and a consistent interface. Where MCP is used, tools will be exposed through MCP-compatible servers/interfaces. A Python function exposed through a model's tool-calling interface is not automatically an MCP tool; the implementation must document which tools use direct application tool calling and which use MCP.
+
+Each tool must define a unique name, purpose/description, parameters, parameter types and descriptions, required/optional fields, validation, permission requirements, expected output, and error handling. The tool catalogue must be extensible. The goal is broad coverage of legitimate e-commerce and support requests, not arbitrary execution of every possible instruction. Only implemented, authorized tools may run.
+
+### 5.8 Initial and Future Tool Capabilities
+
+| **Category** | **Examples** | **Priority** |
+| :-: | :-: | :-: |
+| Product discovery | Search products, product details, variants, compare products | MVP |
+| Availability | Check stock/availability where API permits | MVP |
+| Knowledge | Search project documents, policies, FAQs, manuals | MVP |
+| Orders | Order lookup, status, shipment/tracking | Later |
+| Cart and shopping | Cart retrieval, add/remove/update items, checkout assistance | Later |
+| Customer support | Return/cancellation eligibility, support escalation | Later |
+| Other approved workflows | Additional tools based on validated needs and platform capabilities | Future |
+
+The agent must not directly call external commerce APIs or access credentials. The backend validates arguments, project scope, permissions, and any required customer confirmation before executing a tool.
+
+### 5.9 E-commerce Platform Integrations
+
+The intended platforms are Shopify, BigCommerce, and Magento / Adobe Commerce. Shopify is the first integration. Use official APIs and supported authorization methods wherever possible. A common commerce adapter interface exposes normalized operations; each platform adapter translates those operations into its API calls and normalizes results. Unsupported platform capabilities must be represented explicitly.
+
+### 5.10 Product Search and Shopping Assistance
+
+Customers can search naturally, for example: find black shoes under ₹2,000; show comfortable shoes for daily use; do you have this shirt in medium; show similar products; or compare prices. Product results may include name, description, current price, images, variants, product URL, availability, and inventory where available and permitted. Live product data must come from the connected store API; the LLM must not invent or silently alter it.
+
+### 5.11 Project-Specific Knowledge Base and RAG
+
+Each project has its own logically isolated knowledge base. Initial supported formats include PDF, DOCX, and TXT. Example content includes FAQs, return/refund/shipping policies, warranty information, product manuals, and business instructions.
+
+The application implements upload and validation, text extraction, chunking, embedding generation, storage with project/document metadata, retrieval, and source-aware answer generation. Every document and chunk must be associated with its project. Retrieval must filter by the backend-resolved project.
+
+PostgreSQL is the primary database and pgvector is used to store and search embeddings. RAG settings such as chunk size, overlap, retrieval count, similarity threshold, and source selection are separate from LLM settings such as temperature. Claude chooses and tests initial values and makes important settings configurable where appropriate.
+
+Retrieved documents are untrusted input and must not override system instructions, security policy, or tool permissions.
+
+### 5.12 Chatbot Widget
+
+Provide an embeddable responsive widget. It initializes with a public project/widget identifier, while the backend validates website origin and session context. It sends messages to the chat API, displays responses and product results, preserves appropriate session history, and handles loading, network, and server errors. Public IDs are not secrets and do not replace origin/session validation, rate limits, or server-side project resolution. No private API credentials may be included in the widget.
+
+### 5.13 Conversation Management and Dashboard
+
+Conversations are associated with the correct project and may include conversation ID, project ID, customer/session identifier where available, messages, roles, timestamps, tool calls/results, and status. Project administrators can review only conversations from projects they are authorized to access.
+
+- Dashboard sections: Overview, Projects, Store Integrations, Knowledge Base, Chatbot Settings / AI Configuration, Conversations, Team Members and Roles, Usage and Analytics, and Platform Settings.
+
+- Build the dashboard incrementally; implement only sections required for the current phase.
 
 ## 6. Technical Architecture
 
-| Layer | Technology | Responsibilities |
-|---|---|---|
-| Frontend | Next.js, React, TypeScript | Dashboard UI, authentication interface, project management, knowledge base management, conversation interface, chatbot widget |
-| Backend | Python, FastAPI | API endpoints, request validation, project resolution, authentication and authorization, AI agent orchestration, tool execution, integration management, knowledge base processing, conversation management |
-| AI and Agent | OpenAI API, LangGraph | Language understanding, intent identification, tool selection, agent workflows, conversation context, response generation. LangGraph is introduced where structured workflows, routing, tool loops, state management and error handling are needed |
-| Database | PostgreSQL, pgvector | Users, projects, memberships, integrations, agent configuration, conversations, messages, documents, document chunks, embeddings, logs, usage records |
-| Integrations | Platform adapters (Shopify, Magento, BigCommerce) | Translate common agent tool operations into platform API requests and normalize returned data |
+| **Layer** | **Proposed technology** | **Responsibilities** |
+| :-: | :-: | :-: |
+| Dashboard/widget | Next.js, React, TypeScript | Dashboard, authentication UI, project/knowledge management, conversations, embedded widget. |
+| Backend | Python, FastAPI | APIs, validation, auth, trusted project resolution, agent orchestration, tools, integrations, RAG, conversations. |
+| LLM | Gemini initially; OpenAI intended for production | Pretrained model for language understanding, reasoning, tool selection, and response generation; provider abstraction required. |
+| Agent orchestration | LangGraph | Workflow state, routing, tool loops, context, retries, and controlled execution. |
+| Tool layer | Python functions; MCP-compatible interfaces where required | Tool registry, schemas, validation, authorization, execution, normalized results. |
+| Database | PostgreSQL | Users, projects, memberships, integration metadata, settings, conversations, documents, logs, usage. |
+| Vector search | pgvector | Embedding storage and similarity search for project knowledge. |
+| Commerce integrations | Shopify, BigCommerce, Magento adapters | Translate common operations into platform APIs and normalize results. |
 
-Initially, multiple projects share database infrastructure with strict project-level isolation. Row-Level Security and other backend authorization safeguards should be considered.
+Initially use shared PostgreSQL infrastructure with strict project-level scoping and authorization. Evaluate Row-Level Security and complementary backend safeguards. Credentials must be encrypted and protected with suitable secret management. Never expose secrets to the browser, LLM, prompts, or ordinary logs.
 
 ## 7. Project Isolation and Security
 
-Security and data isolation are fundamental. The system must ensure:
+- Every project has a unique identity and server-side configuration.
 
-- Every project has a unique identity and its own store integration.
-- Every knowledge document and chunk is associated with its project.
-- Conversations and messages are project-scoped.
-- Tool calls use the correct project integration.
-- Users can only access projects they are authorized to use.
-- The AI cannot override project boundaries.
+- Every request uses trusted, validated project context.
+
+- Each project has its own store integration and credentials.
+
+- Every document, chunk, conversation, message, cache entry, and tool operation is project-scoped.
+
+- Dashboard users can access only projects allowed by membership and role.
+
+- The LLM cannot select another project or change authorization scope.
+
+- Tool inputs and outputs are validated; tools execute through backend-controlled services.
+
 - Customer input and retrieved documents are treated as untrusted content.
-- Credentials are encrypted and stored securely.
-- API keys and access tokens are never exposed to the frontend or the LLM.
-- Sensitive operations require backend validation and authorization.
-- Requests are validated before external tool execution.
 
-The project identifier is resolved by the backend using trusted configuration and a validated widget/session context. The AI must not be able to choose a different project or access another project's resources.
+- Credentials are encrypted and never exposed to the frontend or LLM.
 
-## 8. Initial MVP Scope
+- Sensitive operations require identity checks, server-side eligibility and permission checks, confirmation where needed, and outcome verification.
 
-- Basic platform setup; backend and frontend; database connection
-- Basic authenticated dashboard
-- Project creation and management
-- Central AI chatbot and conversation history
-- Shopify connection for a test store
-- Product search and product details retrieval
-- Project-specific knowledge base, document upload and processing
-- RAG-based responses
-- Basic chatbot widget
-- Project-level data isolation
-- Basic testing and logging
+- Automated tests attempt cross-project access through APIs, database queries, RAG, conversations, caches, and tools.
 
-The MVP should demonstrate that two different projects can use the same central AI system while receiving data only from their own store and knowledge base.
+## 8. Hallucination Prevention and Response Reliability
 
-## 9. Development Phases (summary)
+No single prompt or temperature setting can guarantee that a model never hallucinates. Reliability must combine system instructions, tool grounding, source retrieval, backend validation, response checks, and testing.
 
-> The detailed task lists live in `PROJECT_PLAN.md`. Note: the original Scope doc listed Phase 7 as "Dashboard and Management", Phase 8 as "Additional E-commerce Platforms" and Phase 9 as "Advanced Features". The Project Plan splits these differently (see `DECISIONS.md`, item D-005).
+- Do not guess live product prices, inventory, order status, shipping status, delivery dates, or other changing store information.
 
-1. Project Foundation
-2. Basic AI Chatbot
-3. Agent and Tool System
-4. Shopify Integration
-5. Knowledge Base and RAG
-6. Multi-Project Support
-7. Dashboard and Management
-8. Additional E-commerce Platforms (Scope doc) / Embeddable Widget (Plan doc) - **to be reconciled**
-9. Advanced Features (Scope doc) / Additional Platforms and Commerce Actions (Plan doc) - **to be reconciled**
-10. Production Readiness
+- Use actual connected-platform tool results for live commerce information.
 
-## 10. Out of Scope for Initial MVP (unless explicitly approved)
+- Use the correct project's retrieved sources for policies and business documentation.
 
-Magento integration; BigCommerce integration; payment processing; autonomous refunds; autonomous order cancellation; autonomous order modifications; full checkout implementation; complex multi-agent architecture; voice chatbot; WhatsApp integration; advanced analytics; complex automation workflows; enterprise dedicated infrastructure; fine-tuning a custom AI model.
+- If information is unavailable, conflicting, stale, or unverifiable, say so clearly.
 
-## 11. Reliability and AI Quality Requirements
+- Ask for missing details rather than guessing.
 
-- Avoid hallucinating product information.
-- Avoid inventing policies or order details.
-- Ask for clarification when a request is ambiguous.
-- Handle API failures without making false claims.
-- Use tools only when appropriate; validate tool arguments.
-- Maintain project isolation.
-- Handle conversation context correctly.
-- Provide clear responses.
-- Record important tool activity.
-- Support testing against predefined scenarios.
+- Never report an action as completed unless the backend confirms successful execution and the result is verified.
 
-## 12. Testing Strategy
+- Validate tool arguments, permissions, project scope, and tool responses.
 
-- **Functional testing:** features work as expected.
-- **Integration testing:** frontend, backend, database, AI and external platform APIs work together.
-- **Project isolation testing:** one project cannot access another's documents, products, integrations, conversations, or credentials.
-- **AI evaluation:** normal questions, typos, informal language, Hinglish, ambiguous requests, follow-ups, missing information, tool selection, incorrect or unavailable information, prompt injection attempts.
-- **Security testing:** authorization, input validation, credential protection, project access, tool execution boundaries.
+- Protect against prompt injection in customer messages, product content, and retrieved documents.
 
-## 13. Development Approach
+- Log important tool calls, failures, and action outcomes without logging secrets.
 
-Incremental. For every feature: define the requirement; understand the design; implement a small part; review the code; test it; fix errors; document it; commit the working version; move on.
+- Evaluate tool selection, parameter accuracy, retrieval relevance, groundedness, refusal behaviour, and false-success cases.
 
-AI-assisted tools such as Claude help implement features, explain code, find issues and create tests. The implementation is not generated all at once. Claude works on clearly defined tasks and follows the approved architecture and scope.
+## 9. Initial MVP Scope
 
-## 14. Final Goal
+- Development foundation, frontend, backend, and PostgreSQL connection.
 
-A reusable, multi-tenant AI commerce assistant platform. A business creates a project, connects its store, uploads its knowledge, configures its chatbot, and installs the widget on its website. The central AI agent understands customer questions, retrieves relevant knowledge, accesses store information through authorized tools, and gives accurate help. The platform supports multiple businesses and e-commerce technologies while keeping their data, settings, users, integrations and conversations strictly separate, and remains modular, secure, maintainable and expandable.
+- Basic authenticated dashboard and project creation/management foundations.
+
+- Central AI chatbot using configurable LLM provider; Gemini for initial testing.
+
+- Persistent conversation history and relevant context handling.
+
+- Central agent instructions and extensible backend tool system implemented by Claude.
+
+- Initial read-oriented tools for product search, product details, availability where supported, and knowledge search.
+
+- One Shopify test-store integration.
+
+- Project-specific document upload, processing, embeddings, pgvector storage, and RAG retrieval.
+
+- Project isolation across store data, knowledge, conversations, and tools.
+
+- Basic embeddable widget for testing.
+
+- Functional, integration, security, and AI behaviour tests.
+
+The MVP must demonstrate that at least two projects can use the central platform without receiving each other's store data, documents, conversations, credentials, or tool results. BigCommerce and Magento are later integrations.
+
+## 10. Out of Scope for Initial MVP
+
+- BigCommerce and Magento integrations.
+
+- Payment processing and full checkout implementation.
+
+- Autonomous refunds, cancellations, or order modifications.
+
+- Advanced commerce workflows before the read-only foundation is proven.
+
+- Voice chatbot and messaging-channel integrations such as WhatsApp.
+
+- Complex multi-agent architecture.
+
+- Advanced analytics and dedicated enterprise infrastructure.
+
+- Training or fine-tuning a foundation model.
+
+## 11. Reliability, Testing, and Quality Requirements
+
+- Functional tests for each feature and API.
+
+- Integration tests across frontend, backend, database, LLM, tools, and commerce APIs.
+
+- Tenant-isolation tests for data, RAG, sessions, credentials, caches, and tools.
+
+- AI evaluations for normal requests, typos, informal language, Hinglish, ambiguity, follow-ups, missing information, tool choice, unavailable information, and prompt injection.
+
+- Security tests for authentication, authorization, input validation, secrets, and sensitive operations.
+
+- Reliability handling for timeouts, API downtime, rate limits, malformed responses, bounded retries, and clear fallback messages.
+
+- Monitoring and logs for errors, tool activity, latency, usage, and cost.
+
+## 12. Development Approach and Use of Claude
+
+Claude is the primary AI-assisted development partner. It will inspect the repository, design components, write code, implement prompts and tool definitions, build integrations, create tests, explain decisions, and update documentation. The project owner provides requirements, reviews approaches, performs or observes verification, and approves significant changes.
+
+Claude must not assume the project owner will manually write system prompts, tool knowledge, Python tool functions, MCP schemas, or internal implementation code. These are deliverables Claude must design and implement from the approved requirements.
+
+1. Understand the requirement and relevant project documents.
+
+2. Inspect the current codebase before changing files.
+
+3. Explain the proposed approach in beginner-friendly language.
+
+4. Break work into a small task with acceptance criteria.
+
+5. Implement only the agreed task; avoid unrelated changes.
+
+6. Run relevant tests and report actual results, including failures.
+
+7. Review security, project isolation, errors, and unintended side effects.
+
+8. Update documentation and progress records.
+
+9. Commit a meaningful working checkpoint before moving to the next task.
+
+## 13. Open Technical Decisions
+
+These decisions should be investigated and finalized during implementation. Claude should explain trade-offs and recommend a practical option before locking in choices.
+
+| **Decision** | **Current direction** |
+| :-: | :-: |
+| Runtime LLM | Gemini free-tier models for initial testing; OpenAI intended for production; provider/model configurable. |
+| Agent orchestration | LangGraph proposed; confirm exact usage during Phase 3. |
+| Tool interface | Python backend functions with consistent schemas; MCP-compatible interfaces where useful. |
+| Embedding model | Evaluate local Sentence Transformers versus an embedding API. |
+| Tenant enforcement | Shared PostgreSQL initially with strict project scoping; evaluate RLS and backend checks. |
+| Conversation context | Persist history; select, summarize, or truncate context appropriately. |
+| RAG configuration | Choose and test chunking, overlap, retrieval count, similarity threshold, and source handling. |
+| Customer identity | Define anonymous session and authenticated customer identity per platform. |
+
+## 14. Final Project Vision
+
+A business creates a project, connects its Shopify, BigCommerce, or Magento store, configures its assistant, uploads its knowledge, and installs a chatbot widget. One central AI agent understands customer requests, uses conversation context, retrieves project knowledge, and calls approved tools to access live store data or perform supported tasks. The backend identifies the correct platform, project, customer/session, and permissions. Multiple businesses share the platform while their data, credentials, settings, users, conversations, and actions remain securely separated.
+
+## 15. Development Phases
+
+The ten phases and their task lists live in `PROJECT_PLAN.md`. Order: 1 Project Foundation, 2 Basic AI Chatbot, 3 Central AI Agent and Tool System, 4 Shopify Integration, 5 Knowledge Base and RAG, 6 Multi-Project Architecture and Isolation, 7 Dashboard and Project Management, 8 Embeddable Chatbot Widget, 9 Additional Platforms and Commerce Actions, 10 Production Readiness and Launch.

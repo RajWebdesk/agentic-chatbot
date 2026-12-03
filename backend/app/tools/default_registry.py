@@ -23,7 +23,8 @@ def build_default_registry() -> ToolRegistry:
             description=(
                 "Search the store's product catalogue by keywords and optional filters "
                 "(category, price range, in-stock only). Use it whenever the customer asks "
-                "about products, prices, availability or recommendations. Returns product "
+                "about products, prices, availability or recommendations. Gift cards, vouchers, "
+                "accessories and add-ons are products too: search for them here. Returns product "
                 "ids to use with the other tools. For 'cheapest' or 'most expensive' questions set "
                 "sort to price_asc or price_desc. Quote prices exactly as given in price_display. "
                 "Never mention products that are not in the results."

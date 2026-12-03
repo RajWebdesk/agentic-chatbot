@@ -1,6 +1,7 @@
 # Central AI Commerce Assistant Platform - Project Plan
 
-> Source: Google Doc "Agentic Chatbot Scope" (Project Planning tab). This file is the working copy in the repo and the master roadmap.
+> Source: Google Doc "Agentic Chatbot Scope", Project Planning V2 (Tab 4). This file is the working copy in the repo and the master roadmap.
+> **Aligned with Scope V2 on 2026-12-03 (D-060).** Tasks that V2 added are marked "(V2)"; they are unchecked unless the work already exists. Completed tasks and their notes are unchanged.
 > Work proceeds phase by phase. Each phase is tested and its completion criteria met before moving on. Scope changes are documented in `DECISIONS.md`.
 
 ## 1. Overview
@@ -17,6 +18,9 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 - Test each feature, including failure cases and project isolation.
 - Keep documentation and this plan updated.
 - Use mock/test data before connecting live commerce data where practical.
+- (V2) Claude builds the internal components (system prompts, agent instructions, tool definitions and schemas, Python tool functions, MCP interfaces where required, workflows, integrations, tests); the owner provides requirements, reviews decisions and approves significant changes.
+- (V2) The backend, not the LLM, handles authentication, authorization, project and platform identification, and security decisions.
+- (V2) Gemini free-tier models are used for initial testing; the architecture must allow switching to OpenAI models for production. PostgreSQL stores application data and pgvector stores and searches embeddings.
 
 ## 3. Phase Roadmap
 
@@ -50,6 +54,8 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 - [x] 2.8 Pass appropriate conversation context to the AI
 - [x] 2.9 Add loading, error and retry handling
 - [x] 2.10 Test chat, history and error cases
+- [ ] 2.11 (V2) Manage model settings in the application: provider, model, temperature, token limits and other supported generation parameters (today only provider, model, max output tokens and reasoning effort come from `.env`; there is no temperature)
+- [ ] 2.12 (V2) Context-window management: select or summarise older messages and limit history by size (today only the last 20 messages are sent)
 
 **Deliverables:** Chat UI, chat API, AI service, stored conversations/messages, basic error handling.
 **Completion criteria:** A user can chat with the AI, leave and reopen a conversation, and continue with prior context.
@@ -67,8 +73,13 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 - [x] 3.8 Enforce tool permissions and required-input validation
 - [x] 3.9 Handle tool failures, timeouts and invalid responses
 - [x] 3.10 Test tool selection and agent responses (evaluation set: 37 of 37 pass on Gemini, D-047)
+- [x] 3.11 (V2) Decide which tools use direct model tool calling and which are exposed through MCP-compatible interfaces, and document it (decided 2026-12-03, D-065: all four tools use direct tool calling and none uses MCP; tool definitions are kept MCP-shaped; rule and table in `ARCHITECTURE.md`, guarded by `tests/test_tool_mcp_shape.py`)
+- [ ] 3.12 (V2) Structured response types: normal answer, clarification request, product results, tool failure, confirmed action outcome (replies are plain text today)
+- [ ] 3.13 (V2) Runtime response checks: verify prices and links in an answer against the tool results before it is sent (these checks exist only in the evaluation harness today)
+- [ ] 3.14 (V2) Compare-products tool (V2 lists comparing products as MVP; today the model can only compare what one search returned)
+- [ ] 3.15 (V2) Record model usage per reply (tokens, latency, estimated cost) in a usage table (only tool calls are recorded today)
 
-Initial tools (mock data where necessary): `search_products`, `get_product_details`, `check_inventory`, `search_knowledge`.
+Initial tools (mock data where necessary): `search_products`, `get_product_details` (including variants), `check_inventory`, `search_knowledge`. V2 also lists comparing products among the MVP product tools (task 3.14).
 
 **Deliverables:** Central agent, reusable tool framework, workflow, validation, tests.
 **Completion criteria:** The AI identifies when a tool is needed, calls the right tool with valid parameters, uses its result, asks for missing information, and answers without inventing tool results.
@@ -86,7 +97,8 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 - [x] 4.8 Implement product details and variants (verified live on the dev store, D-053)
 - [x] 4.9 Implement inventory/availability checks where supported (verified live on the dev store, D-053)
 - [x] 4.10 Connect Shopify functions to the agent tools (factory prefers the connected store; checked end to end, D-053)
-- [ ] 4.11 Add integration and failure tests (offline end-to-end and failure tests done; the live real-store evaluation is only partly re-run: the Gemini free daily quota ran out at case 32 of 72, so the cases after it, including the four fixes not yet seen live, still need a run, D-054, D-055, D-056)
+- [x] 4.11 Add integration and failure tests (offline end-to-end and failure tests, plus the live real-store evaluation on the new store: 23 of 24 passed first time, the one failure was fixed, and a repeat run passed 47 of 48 with that one fixed too; the four earlier fixes were seen working live, D-054, D-055, D-056, D-059)
+- [ ] 4.12 (V2) Represent unsupported platform capabilities explicitly in the common commerce adapter interface (capability flags; the interface has none today)
 
 **Deliverables:** Shopify connection, secure credential handling, adapter, real product search/details, normalized API responses.
 **Completion criteria:** The chatbot retrieves accurate products and details from a connected test store and handles API errors safely.
@@ -103,9 +115,11 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 - [x] 5.7 Generate embeddings (`gemini-embedding-001`, 768 numbers; checked live)
 - [x] 5.8 Store embeddings and metadata in PostgreSQL/pgvector (migration 0005)
 - [x] 5.9 Implement project-scoped semantic search (filtered by project inside the SQL query)
-- [ ] 5.10 Connect knowledge search to the agent (built and tested through the `search_knowledge` tool and the factory; the live chat answering from an uploaded document has NOT been seen yet because the Gemini chat quota ran out)
+- [x] 5.10 Connect knowledge search to the agent (seen live on 2026-12-03: 5 of 5 policy questions answered correctly from an uploaded document, English and Hinglish, with `search_knowledge` confirmed in the database for each, D-059)
 - [x] 5.11 Return source references where appropriate (each piece is labelled 'Document > Heading'; the tool tells the AI to name it)
 - [x] 5.12 Test retrieval relevance and project separation (separation fully tested against the database; relevance measured live on a realistic 8-section policy: right section first for 20 of 20 questions, 0.60 cut-off kept, D-057; re-measure with real customer documents later)
+- [ ] 5.13 (V2) Evaluate local Sentence Transformers versus an embedding API and record the decision (the Gemini embeddings API is in use, chosen with the owner's approval in D-057, without evaluating a local model; open question D-062)
+- [x] 5.14 (V2) Protect against prompt injection in retrieved documents (tool note, prompt rule and tests with hostile text, D-057 and D-059)
 
 **Deliverables:** Document upload/processing, chunking, embedding storage, semantic retrieval, agent integration, source references.
 **Completion criteria:** A business uploads its policies/FAQs and gets grounded answers. Retrieval never returns another project's documents.
@@ -115,23 +129,28 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 
 - [ ] 6.1 Design project and tenant database structures
 - [ ] 6.2 Implement project creation and management APIs
-- [ ] 6.3 Add project settings and configuration
+- [ ] 6.3 Add project settings and configuration (V2: business details, platform, chatbot configuration, model settings and RAG settings per project, project instructions that can never override platform security rules)
 - [ ] 6.4 Generate public widget identifiers
-- [ ] 6.5 Implement trusted project resolution from widget/session/origin
+- [ ] 6.5 Implement trusted project resolution from widget/session/origin (V2: validate the website origin and the widget session, using trusted server-side mappings)
 - [ ] 6.6 Assemble project context on the backend
 - [ ] 6.7 Scope all commerce tools to the resolved project
 - [ ] 6.8 Scope knowledge-base retrieval to the resolved project
 - [ ] 6.9 Implement project membership
 - [ ] 6.10 Implement roles and access control
 - [ ] 6.11 Add tenant-isolation and authorization tests
+- [ ] 6.12 (V2) Identify the platform connected to each project, and the correct store and credentials, for every request
+- [ ] 6.13 (V2) Define and implement customer identity: anonymous customer sessions and authenticated customer identity where available; tie conversations to the project AND the customer/session (open question D-063)
+- [ ] 6.14 (V2) Evaluate PostgreSQL Row-Level Security and record the decision (D-011)
+- [ ] 6.15 (V2) Extend the isolation tests to sessions, caches, conversations and tools, and add an end-to-end demo of two projects through the central agent (V2 names this as the MVP proof)
+- [ ] 6.16 (V2) Write `SECURITY.md` and `DATABASE_DESIGN.md`
 
 **Deliverables:** Project management, trusted project resolver, project context, scoped integrations/tools/RAG, memberships, roles, isolation tests.
-**Completion criteria:** At least two projects with different stores, product data and policies. A user in one project cannot access another project's data, and a customer widget always uses its validated project context. Isolation is enforced by backend/database logic, not merely by AI instructions.
+**Completion criteria:** At least two projects, possibly on different platforms, with different stores, product data and policies. A user in one project cannot access another project's data, and a customer widget always uses its validated project context. Isolation is enforced by backend/database logic, not merely by AI instructions.
 
 ### Phase 7 - Dashboard and Project Management
 **Goal:** The management interface for business owners and staff.
 
-Sections: Overview, Projects, Integrations, Knowledge Base, Conversations, AI Configuration, Team and Roles, Usage and Analytics (basic).
+Sections: Overview, Projects, Integrations, Knowledge Base, Conversations, AI Configuration, Team and Roles, Usage and Analytics (basic), Platform Settings (V2). Build only the sections each phase needs.
 
 - [ ] 7.1 Build dashboard authentication UI and flows
 - [ ] 7.2 Create dashboard layout/navigation
@@ -144,6 +163,9 @@ Sections: Overview, Projects, Integrations, Knowledge Base, Conversations, AI Co
 - [ ] 7.9 Add chatbot/agent configuration UI
 - [ ] 7.10 Add team management and role controls
 - [ ] 7.11 Add basic usage/analytics views
+- [ ] 7.12 (V2) Add model/provider configuration controls without exposing secrets
+- [ ] 7.13 (V2) Test permissions and project boundaries across the dashboard
+- [ ] 7.14 (V2) Finish the store authorization/connection flow deferred from task 4.3
 
 **Deliverables:** Dashboard for managing projects, connections, documents, conversations, settings and team access.
 **Completion criteria:** An authorized owner/admin can manage their project and chatbot without editing database records directly.
@@ -161,6 +183,8 @@ Sections: Overview, Projects, Integrations, Knowledge Base, Conversations, AI Co
 - [ ] 8.8 Handle network and server errors
 - [ ] 8.9 Generate installation instructions/snippet
 - [ ] 8.10 Test on separate demo websites and domains
+- [ ] 8.11 (V2) Implement origin validation and widget session handling, with rate limits
+- [ ] 8.12 (V2) Verify that every website receives responses for the correct project only
 
 Example snippet (illustrative; final URL and attributes defined during implementation):
 `<script src="https://chat.example.com/widget.js" data-project="PUBLIC_PROJECT_ID"></script>`
@@ -172,7 +196,7 @@ Example snippet (illustrative; final URL and attributes defined during implement
 **Goal:** Expand beyond Shopify and introduce carefully controlled customer actions.
 
 Part A - Platform integrations
-- [ ] 9.1 Define and stabilize the common commerce adapter interface
+- [ ] 9.1 Define and stabilize the common commerce adapter interface (V2: normalized operations, unsupported capabilities represented explicitly)
 - [ ] 9.2 Research and implement Magento/Adobe Commerce adapter
 - [ ] 9.3 Research and implement BigCommerce adapter
 - [ ] 9.4 Build capability mapping for platform differences
@@ -186,7 +210,7 @@ Part B - Additional tools (as supported by platform)
 - [ ] 9.10 Support escalation
 
 Part C - Sensitive actions and safeguards
-- [ ] 9.11 Identify and verify the relevant customer/order
+- [ ] 9.11 Identify and verify the relevant customer/order (V2: verify customer identity and order ownership before any sensitive operation)
 - [ ] 9.12 Check permissions and eligibility server-side
 - [ ] 9.13 Explain the action and ask for confirmation when required
 - [ ] 9.14 Revalidate before execution
@@ -214,6 +238,7 @@ Part C - Sensitive actions and safeguards
 - [ ] 10.13 Configure database backups and recovery procedure
 - [ ] 10.14 Run AI quality/safety evaluations
 - [ ] 10.15 Prepare deployment, support and launch documentation
+- [ ] 10.16 (V2) Monitor model usage, latency and cost; review RAG quality and tool parameter accuracy in production
 
 **Deliverables:** Production deployment, monitoring, backups, security review, evaluation results, launch checklist.
 **Completion criteria:** Critical functional, integration, security, tenant-isolation, recovery and AI evaluations pass; the system is ready for controlled onboarding.
@@ -223,7 +248,7 @@ Part C - Sensitive actions and safeguards
 - **Security:** authentication, authorization, project scope, secure credentials, input validation, safe tool execution.
 - **Project isolation:** every project-owned record and operation uses trusted project scope.
 - **Testing:** unit, integration, regression, tenant-isolation and AI behaviour tests as appropriate.
-- **AI quality:** intent, tool choice, tool parameters, retrieval quality, groundedness, refusals, latency, cost.
+- **AI quality:** intent, tool choice, tool parameters, retrieval quality, groundedness, refusals, latency, cost. (V2) Never claim an action succeeded without verifying the result.
 - **Reliability:** handle timeouts, unavailable APIs, malformed data and retries without false claims.
 - **Documentation:** update setup, architecture, API and operating docs as implementation changes.
 - **Version control:** small commits with clear messages at meaningful milestones.
@@ -243,10 +268,10 @@ Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10, completed in seq
 | Phase | Name | Status | Completion checkpoint |
 |---|---|---|---|
 | 1 | Project Foundation | Done (2026-12-01) | Local app, frontend/backend connection, and DB verified |
-| 2 | Basic AI Chatbot | Done (2026-12-01); task 2.1 completed 2026-12-02 | Chat and persisted history work (verified with the fake AI) |
-| 3 | Central AI Agent and Tool System | Done (2026-12-02); committed and pushed | Agent can safely select and execute tools |
-| 4 | Shopify Integration | In progress | Real store product data retrieved accurately |
-| 5 | Knowledge Base and RAG | Not started | Project documents retrieved and used with sources |
+| 2 | Basic AI Chatbot | Done (2026-12-01); task 2.1 completed 2026-12-02. V2 additions 2.11 and 2.12 open | Chat and persisted history work (verified with the fake AI) |
+| 3 | Central AI Agent and Tool System | Done (2026-12-02); committed and pushed. V2 additions 3.12 to 3.15 open | Agent can safely select and execute tools |
+| 4 | Shopify Integration | Done (2026-12-03), 4.3 deferred to Phase 7 (D-049). V2 addition 4.12 open | Real store product data retrieved accurately (live evaluation 23 of 24, then fixed, D-059) |
+| 5 | Knowledge Base and RAG | Done (2026-12-03). V2 addition 5.13 open | Project documents retrieved and used with sources (seen live, D-059) |
 | 6 | Multi-Project and Tenant Isolation | Not started | Projects remain isolated across data and tools |
 | 7 | Dashboard and Project Management | Not started | Owners/admins can manage projects and settings |
 | 8 | Embeddable Chatbot Widget | Not started | Widget installs on separate sites and resolves project correctly |
@@ -261,11 +286,14 @@ Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10, completed in seq
 - `docs/ARCHITECTURE.md` - system components and data flow
 - `docs/TECH_STACK.md` - technologies and why they are used
 - `docs/DEVELOPMENT_GUIDE.md` - local setup, commands, workflow
+- `docs/HANDOFF.md` - current state and next steps for a new session
+- `docs/SCOPE_V2_GAP_ANALYSIS.md` - Scope V2 compared with what is built
+- `docs/SECURITY.md` and `docs/DATABASE_DESIGN.md` - required by Plan V2, **not written yet** (task 6.16)
 - `CHANGELOG.md` - important changes over time
 
 ## 9. MVP Boundary
 
-Foundation and basic chatbot; a central agent with a small set of tools; one Shopify test-store integration; product search/details and availability where supported; project knowledge-base upload and retrieval; project isolation; a basic dashboard; an embeddable widget for testing on a website.
+Foundation and basic chatbot with a configurable LLM provider; a central agent with instructions and a small extensible tool system; one Shopify test-store integration; product search/details and availability where supported; project knowledge-base upload, embeddings (pgvector) and retrieval; multi-project foundation and isolation; a basic authenticated dashboard; an embeddable widget for testing on a website. (V2) The MVP must demonstrate that at least two projects can use the platform without receiving each other's store data, documents, conversations, credentials or tool results.
 
 Not MVP: Magento/BigCommerce, advanced order/cart workflows, autonomous refunds/cancellations, voice, messaging-channel integrations, advanced analytics, multi-agent architecture, dedicated enterprise infrastructure, model fine-tuning.
 
@@ -280,6 +308,9 @@ Not MVP: Magento/BigCommerce, advanced order/cart workflows, autonomous refunds/
 | Credentials are exposed | Store secrets securely; never put them in the widget, prompts, logs or client code |
 | AI performs unintended actions | Backend validation; permissions, confirmation and verification for sensitive actions |
 | API downtime or rate limits | Timeouts, bounded retries, backoff, clear fallback responses, monitoring |
+| Wrong platform or store is selected (V2) | Resolve platform and project from trusted backend configuration, never from the AI |
+| Unauthorized tool execution (V2) | Validate identity, permissions and project context before every tool runs |
+| Model usage becomes expensive (V2) | Record usage and cost, keep the model provider configurable |
 | Development becomes hard to follow | Small tasks, acceptance criteria, tests, documentation, checkpoints |
 
 ## 11. Definition of Done

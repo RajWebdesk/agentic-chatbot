@@ -23,5 +23,31 @@ services:
       timeout: 5s
       retries: 10
 
+  # The backend, running on Linux in Docker (Windows Smart App Control blocks some unsigned
+  # compiled Python packages on Windows, see docs/HANDOFF.md). It is under a profile so a plain
+  # `docker compose up -d` still starts ONLY the database; name the service to start it:
+  #   docker compose up backend                                   (server with auto-reload, port 8000)
+  #   docker compose run --rm backend python -m pytest -q         (tests; the database must be up)
+  #   docker compose run --rm backend python -m alembic upgrade head
+  backend:
+    profiles: ["app"]
+    build: ./backend
+    container_name: agentic-chatbot-backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Inside Docker the database is reached by its service name, not 127.0.0.1.
+      POSTGRES_HOST: db
+      # File-change events from Windows folders are unreliable in containers: check by polling.
+      WATCHFILES_FORCE_POLLING: "true"
+    ports:
+      # Bound to 127.0.0.1 so only this computer can reach the API.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./backend:/app           # source code, backend/.env and uploaded files
+      - ./docs:/docs:ro          # one test checks docs/ARCHITECTURE.md
+      - ./.env:/.env:ro          # database settings (the backend also reads the repository-root .env)
+
 volumes:
   pgdata:

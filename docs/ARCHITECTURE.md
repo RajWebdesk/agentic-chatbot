@@ -104,6 +104,25 @@ Flow of `POST /api/chat`: validate the request, read recent history for the curr
 
 The AI model gets instructions and a list of tools (product search, product details, inventory, knowledge search). When it wants a tool, it asks. The backend validates the request, runs it for the correct project, and gives the result back. LangGraph manages this loop.
 
+### Tool interface: direct calling now, MCP-ready (decision D-065)
+
+Scope V2 asks us to document which tools use direct application tool calling and which use MCP (the Model Context Protocol, a standard plug for sharing tools between AI programs). A Python function shown to a model through its tool-calling interface is **not** automatically an MCP tool.
+
+| Tool | Transport | Runs where |
+|---|---|---|
+| `search_products` | direct tool calling | inside our backend, through the executor's five gates |
+| `get_product_details` | direct tool calling | inside our backend, through the executor's five gates |
+| `check_inventory` | direct tool calling | inside our backend, through the executor's five gates |
+| `search_knowledge` | direct tool calling | inside our backend, through the executor's five gates |
+
+**No tool uses MCP today.** The rules:
+
+1. **Our backend is the only thing that executes tools.** The AI provider never runs a tool for us. The model asks, the backend validates (permission, JSON, schema, time limit, result size) and runs it for the project the backend resolved, using the trusted `ToolContext`.
+2. **Why not MCP now.** Gemini's OpenAI-compatible endpoint, which we use, supports function calling and describes no MCP support. OpenAI's remote MCP tool belongs to its Responses API and has OpenAI's cloud call the MCP server directly, which would take tool execution out of our checks and send per-request login tokens to the provider. Our four tools live in our own backend, so MCP would add moving parts and no benefit.
+3. **If MCP is added later** (for example a merchant's own tool server, or letting support staff use our tools from another AI program): our backend is the MCP client or server, every MCP tool is registered in the same registry and runs through the same five gates with per-project permissions, tool output is untrusted data like any other result, and no credential ever goes into a prompt or to the provider.
+4. **Reasons to revisit:** a merchant wants to connect their own MCP server; we want to expose our tools to external AI clients; a tool must run as a separate service for isolation; or a provider's MCP feature meets rule 1 and 3.
+5. **How it stays MCP-ready.** A tool is a name, a description and a JSON-schema description of its arguments, which is the same shape as an MCP tool (`name`, `description`, `inputSchema`). `tests/test_tool_mcp_shape.py` checks that every registered tool keeps that shape (valid object schema, unknown fields refused, no project or credential field) and that this table lists every registered tool.
+
 ### Store adapters (Phases 4 and 9)
 
 A common interface (for example "search products") with one implementation per platform: Shopify first, then Magento and BigCommerce. The agent only knows the common interface.

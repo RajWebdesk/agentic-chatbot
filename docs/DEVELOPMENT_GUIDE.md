@@ -200,4 +200,5 @@ Start the backend and frontend as usual, then open `http://localhost:3000/knowle
 - Delete a document from the page (its searchable pieces and file go with it).
 - If an upload says "The assistant is busy", the embeddings quota (100 per minute on the free tier) or the daily chat quota is used up; wait and retry. A failed upload saves nothing.
 - Settings are `KNOWLEDGE_*` in `config.py` (limits, chunk size, similarity cut-off). Changing the embedding model means existing documents must be re-embedded (scores are not comparable between models).
+- The evaluation runner (`evals.run_eval`) ignores uploaded documents on purpose, so its results do not depend on what is in your development database.
 - Tests: `uv run python -m pytest tests/test_knowledge_ingest.py tests/test_knowledge_store.py tests/test_knowledge_api.py -q`.

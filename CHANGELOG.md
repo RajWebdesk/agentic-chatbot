@@ -109,6 +109,9 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 - New settings `KNOWLEDGE_*` (limits, chunk size, embedding model, similarity cut-off 0.60, storage folder, `KNOWLEDGE_USE_UPLOADED_DOCUMENTS`).
 - New dependency: `pypdf` 7.2.0. 149 new tests (850 backend tests in total).
 - Fixed along the way: Hindi file names, `limit=0`, and Gemini embeddings responses with a missing index (D-057).
+- Tool interface decided (D-065): all four tools use direct tool calling, none uses MCP, and tool definitions stay MCP-shaped. New section "Tool interface" in `ARCHITECTURE.md` and `tests/test_tool_mcp_shape.py` (31 tests, 892 backend tests in total).
+- Scope V2 and Project Plan V2 adopted as the baseline (D-060): `PROJECT_SCOPE.md` replaced, `PROJECT_PLAN.md` aligned (20 new unticked V2 tasks, nothing completed was changed, stale tracker fixed), D-005 resolved, open questions D-061 to D-064 added, and `docs/SCOPE_V2_GAP_ANALYSIS.md` written.
+- Live evaluation on the real store (24 cases, then 48 more): two prompt fixes (gift cards and similar items are products; say 'I cannot look up orders yet' in the first sentence) and the evaluation runner now ignores uploaded documents so results never depend on the development database (D-059). Phases 4 and 5 closed (4.3 deferred to Phase 7).
 - Unexpected server crashes now answer with a generic JSON 500 that carries CORS headers (`CatchAllErrorsMiddleware`, D-058), so the chat and knowledge pages show "Something went wrong on our side" instead of "could not reach the server". 11 new tests (861 backend tests in total).
 - Chat page: assistant messages now show clickable links, bold text and bullets instead of raw Markdown (`frontend/src/lib/richText.ts`, `chat/RichText.tsx`); only http and https links are clickable, and nothing is ever drawn as HTML.
 - Similarity cut-off measured live on a realistic policy (right section first for 20 of 20 questions) and kept at 0.60 (D-057).

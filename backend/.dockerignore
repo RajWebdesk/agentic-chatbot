@@ -1,0 +1,5 @@
+# The image build only needs the two dependency files. Everything else (source code, .env,
+# uploaded documents, the Windows .venv) is mounted at run time or stays out of the image.
+*
+!pyproject.toml
+!uv.lock
