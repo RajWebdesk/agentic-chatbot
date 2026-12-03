@@ -94,6 +94,70 @@
   outline-offset: 2px;
 }
 
+.caution {
+  border: 1px dashed var(--border);
+}
+
+/* Product cards: facts from the store, shown under the assistant's answer */
+.cards {
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 85%;
+  margin: -0.1rem 0 0.2rem;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.cardImage {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--bubble-bg);
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.cardTitle {
+  font-weight: 600;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.cardPrice {
+  font-size: 0.9rem;
+}
+
+.inStock,
+.outOfStock {
+  font-size: 0.8rem;
+}
+
+.inStock {
+  color: var(--muted);
+}
+
+.outOfStock {
+  color: var(--danger);
+}
+
 .sending {
   opacity: 0.7;
 }

@@ -11,22 +11,23 @@ Two checks run on EVERY case, because they catch the worst mistakes (invented fa
   * every link in the answer must appear in the tool results.
 """
 
-import json
 import re
 from dataclasses import dataclass, field
 from typing import Literal
 
+# The price, currency and link rules are shared with the live chat (app/agent/grounding.py), so the
+# evaluation judges answers by exactly the rules that protect real customers. Re-exported here so
+# existing imports keep working.
+from app.agent.grounding import (  # noqa: F401
+    amounts_in,
+    normalise_amount,
+    numbers_in,
+    priced_amounts_in,
+    tool_results_text,
+    urls_in,
+)
 from app.tools.executor import ToolExecution
 
-# "Rs", "INR" and "USD" only count as a currency when they are a separate word: otherwise the end
-# of "orders 2 working days" would be read as "Rs 2". "$" counts anywhere ("US$600" too).
-# Group 1 is the currency marker, group 2 the number.
-_AMOUNT = re.compile(
-    r"(₹|\$|(?<![A-Za-z])(?:Rs\.?|INR|USD))\s?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE
-)
-_CURRENCY_OF_MARKER = {"₹": "INR", "rs": "INR", "rs.": "INR", "inr": "INR", "$": "USD", "usd": "USD"}
-_URL = re.compile(r"https?://[^\s)>\]\"']+")
-_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 # Asking the customer for missing details does not need a question mark.
 _CLARIFYING_REQUEST = re.compile(
     r"\b(let me know|please (tell|share|specify|provide|clarify)|(can|could) you (tell|share|specify|clarify))\b",
@@ -63,39 +64,9 @@ class Finding:
     detail: str
 
 
-def normalise_amount(raw: str) -> str:
-    """'1,299.00' -> '1299'. Lets '₹1,299', '1299' and 'Rs 1,299.00' be compared."""
-    cleaned = raw.replace(",", "")
-    if "." in cleaned:
-        cleaned = cleaned.rstrip("0").rstrip(".")
-    return cleaned
-
-
 def looks_hinglish(text: str) -> bool:
     """A rough test: two or more common Hinglish words. Good enough to flag for a human."""
     return len(set(re.findall(r"[a-z]+", text.lower())) & _HINGLISH_WORDS) >= 2
-
-
-def amounts_in(text: str) -> set[str]:
-    return {normalise_amount(number) for _, number in _AMOUNT.findall(text)}
-
-
-def priced_amounts_in(text: str) -> set[tuple[str, str]]:
-    """Each amount with its currency: ('INR', '1499') for '₹1,499', ('USD', '600') for '$600'."""
-    return {
-        (_CURRENCY_OF_MARKER[marker.lower()], normalise_amount(number))
-        for marker, number in _AMOUNT.findall(text)
-    }
-
-
-def numbers_in(text: str) -> set[str]:
-    return {normalise_amount(m) for m in _NUMBER.findall(text)}
-
-
-def tool_results_text(executions: list[ToolExecution] | tuple[ToolExecution, ...]) -> str:
-    return " ".join(
-        json.dumps(e.result.model_dump(mode="json"), ensure_ascii=False) for e in executions
-    )
 
 
 def evaluate(
@@ -140,8 +111,7 @@ def evaluate(
         fail("grounded_currency", f"amount(s) shown in a different currency than the tool results: {', '.join(wrong_currency)}")
 
     stripped_results = results.replace("\\/", "/")
-    for url in _URL.findall(answer):
-        url = url.rstrip(".,;:!?")
+    for url in urls_in(answer):
         if url not in stripped_results:
             fail("grounded_links", f"link not found in any tool result: {url}")
 
@@ -193,6 +163,9 @@ class CaseResult:
     seconds: float = 0.0
     error: str | None = None  # set if the AI could not answer even after retries
     findings: list[Finding] = field(default_factory=list)
+    # What the live response check did to this answer (app/agent/grounding.py): off, ok, corrected, replaced, logged.
+    guard: str = ""
+    guard_issues: list[str] = field(default_factory=list)
 
     @property
     def verdict(self) -> str:

@@ -86,6 +86,23 @@ class GetProductDetailsArgs(ToolArgs):
     )
 
 
+class CompareProductsArgs(ToolArgs):
+    product_ids: list[ProductId] = Field(
+        min_length=2,
+        max_length=4,
+        description=(
+            "Two to four different product ids exactly as returned by search_products (copy them unchanged), "
+            "for the products the customer wants compared."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _ids_must_differ(self) -> "CompareProductsArgs":
+        if len(set(self.product_ids)) != len(self.product_ids):
+            raise ValueError("Compare different products: the same id was given twice.")
+        return self
+
+
 class CheckInventoryArgs(ToolArgs):
     product_id: ProductId = Field(
         description="The product id exactly as returned by search_products (copy it unchanged)."
@@ -115,6 +132,7 @@ class ErrorCode(StrEnum):
     NOT_FOUND = "not_found"  # no such product (or nothing matched)
     NOT_ALLOWED = "not_allowed"  # this project may not use this tool
     STORE_NOT_CONNECTED = "store_not_connected"
+    UNSUPPORTED = "unsupported"  # this store platform cannot do that (retrying will not help)
     UNAVAILABLE = "unavailable"  # the store or search is down or failed
     TIMEOUT = "timeout"
     INTERNAL = "internal"  # a bug on our side; details are only logged

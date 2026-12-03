@@ -10,7 +10,7 @@ import uuid
 from app.models import DEFAULT_PROJECT_ID
 
 ALL_TOOL_NAMES = frozenset(
-    {"search_products", "get_product_details", "check_inventory", "search_knowledge"}
+    {"search_products", "get_product_details", "compare_products", "check_inventory", "search_knowledge"}
 )
 
 _ALLOWED_TOOLS: dict[uuid.UUID, frozenset[str]] = {

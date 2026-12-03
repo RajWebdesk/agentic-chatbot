@@ -14,10 +14,12 @@ from app.tools.registry import ToolRegistry
 from app.tools.schemas import SearchKnowledgeArgs
 
 
-def test_default_registry_has_the_four_tools():
+def test_default_registry_has_the_expected_tools():
+    # The four first tools, plus compare_products (plan task 3.14).
     assert default_registry.names == {
         "search_products",
         "get_product_details",
+        "compare_products",
         "check_inventory",
         "search_knowledge",
     }
@@ -34,7 +36,7 @@ def test_registering_the_same_name_twice_is_an_error():
 
 def test_definitions_use_openai_function_format():
     definitions = default_registry.definitions(ALL_TOOL_NAMES)
-    assert len(definitions) == 4
+    assert len(definitions) == len(ALL_TOOL_NAMES) == 5
     for definition in definitions:
         assert definition["type"] == "function"
         function = definition["function"]

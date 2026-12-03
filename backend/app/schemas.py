@@ -25,6 +25,25 @@ class ChatRequest(BaseModel):
     conversation_id: uuid.UUID | None = None
 
 
+class ProductCardOut(BaseModel):
+    """A product the assistant named, with facts from the store (never from the AI): price, stock and link."""
+
+    id: str
+    title: str
+    price_display: str
+    in_stock: bool
+    url: str
+    image_url: str | None = None
+
+
+class ReplyOut(BaseModel):
+    """What kind of reply this is and the data that goes with it (plan task 3.12, app/agent/reply_info.py)."""
+
+    kind: Literal["answer", "clarification", "product_results", "tool_failure", "notice", "action_outcome"]
+    products: list[ProductCardOut] = []
+    error_code: str | None = None  # for tool_failure
+
+
 class MessageOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -32,6 +51,7 @@ class MessageOut(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     created_at: datetime
+    reply: ReplyOut | None = None  # only on assistant messages
 
 
 class ChatResponse(BaseModel):

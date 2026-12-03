@@ -128,6 +128,30 @@ def test_history_sent_to_the_ai_is_limited(
     assert "one" not in [m.content for m in conversation]
 
 
+def test_history_sent_to_the_ai_also_fits_the_size_budget(
+    client: TestClient, fake_ai: FakeAIService, monkeypatch: pytest.MonkeyPatch
+):
+    """Task 2.12: besides the message count, the history is cut to a character budget."""
+    conversation_id = client.post("/api/chat", json={"message": "one"}).json()["conversation_id"]
+    client.post("/api/chat", json={"message": "two", "conversation_id": conversation_id})
+    # Stored now: "one", its reply, "two", its reply (each reply is about 60 characters).
+    monkeypatch.setattr(settings, "chat_history_max_chars", 100)
+    client.post("/api/chat", json={"message": "three", "conversation_id": conversation_id})
+
+    sent = [m for m in fake_ai.calls[-1] if m.role != "system"]
+    assert [m.role for m in sent] == ["user", "assistant", "user"]  # "two", its reply, and the new "three"
+    assert sent[0].content == "two" and sent[-1].content == "three"
+    assert "one" not in [m.content for m in sent]
+
+
+def test_a_roomy_budget_sends_the_whole_recent_history(client: TestClient, fake_ai: FakeAIService):
+    conversation_id = client.post("/api/chat", json={"message": "one"}).json()["conversation_id"]
+    client.post("/api/chat", json={"message": "two", "conversation_id": conversation_id})
+    client.post("/api/chat", json={"message": "three", "conversation_id": conversation_id})
+    sent = [m for m in fake_ai.calls[-1] if m.role != "system"]
+    assert [m.content for m in sent if m.role == "user"] == ["one", "two", "three"]
+
+
 def test_message_is_trimmed(client: TestClient):
     body = client.post("/api/chat", json={"message": "   hi   "}).json()
     assert body["user_message"]["content"] == "hi"

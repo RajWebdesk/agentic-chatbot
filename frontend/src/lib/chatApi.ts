@@ -2,11 +2,29 @@ import { API_URL } from "./api";
 
 export type Role = "user" | "assistant";
 
+// A product the assistant named, with facts taken from the store (never from the AI).
+export type ProductCard = {
+  id: string;
+  title: string;
+  price_display: string;
+  in_stock: boolean;
+  url: string;
+  image_url: string | null;
+};
+
+// What kind of reply this is (decided by the backend, plan task 3.12).
+export type Reply = {
+  kind: "answer" | "clarification" | "product_results" | "tool_failure" | "notice" | "action_outcome";
+  products: ProductCard[];
+  error_code: string | null;
+};
+
 export type ChatMessage = {
   id: number;
   role: Role;
   content: string;
   created_at: string;
+  reply?: Reply | null; // only on assistant messages
 };
 
 export type SendResult = {

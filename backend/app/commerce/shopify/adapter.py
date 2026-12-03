@@ -7,7 +7,7 @@ unpublished products and private merchant data are out of reach by design.
 import logging
 from collections.abc import Mapping
 
-from app.commerce.adapter import StoreAuthenticationError
+from app.commerce.adapter import Capability, StoreAuthenticationError
 from app.commerce.models import (
     InventoryInfo,
     Product,
@@ -74,6 +74,15 @@ class ShopifyCommerceAdapter:
         self._expose_quantities = expose_quantities
         # Learned on the first call: does this connection's token allow reading stock?
         self._inventory_allowed = True
+
+    @property
+    def capabilities(self) -> frozenset[Capability]:
+        """What the Shopify Storefront API gives us here. Exact stock counts are only offered when the store
+        allows showing them (EXPOSE_EXACT_STOCK) and its token is allowed to read them."""
+        supported = {Capability.PRODUCT_SEARCH, Capability.PRODUCT_DETAILS, Capability.INVENTORY, Capability.PRICE_SORTING}
+        if self._expose_quantities and self._inventory_allowed:
+            supported.add(Capability.EXACT_STOCK_QUANTITIES)
+        return frozenset(supported)
 
     # --- the CommerceAdapter contract ---
 

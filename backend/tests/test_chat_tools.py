@@ -211,7 +211,9 @@ def test_history_never_exposes_tool_details(chat, db):
 def test_the_chat_response_keeps_its_shape(chat):
     response, _ = chat([call_tool("search_products", "{}"), text("ok")])
     assert set(response.json()) == {"conversation_id", "user_message", "assistant_message"}
-    assert set(response.json()["assistant_message"]) == {"id", "role", "content", "created_at"}
+    # `reply` was added by plan task 3.12 (what kind of reply it is, and any product cards).
+    assert set(response.json()["assistant_message"]) == {"id", "role", "content", "created_at", "reply"}
+    assert response.json()["user_message"]["reply"] is None
 
 
 def test_stored_history_replays_only_user_and_assistant_text_to_the_ai(chat, db):

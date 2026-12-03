@@ -28,8 +28,9 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from app.agent.grounding import check_grounding, tool_results_text
 from app.ai.base import AIService
-from app.ai.types import ChatMessage, TokenUsage, ToolCallRequest
+from app.ai.types import AIServiceError, ChatMessage, TokenUsage, ToolCallRequest
 from app.config import settings
 from app.tools.context import ToolContext
 from app.tools.executor import ToolExecution, execute_tool
@@ -48,6 +49,15 @@ _LIMIT_REACHED_NOTE = (
     "that is not enough, say so honestly and suggest what they could ask next."
 )
 _MAX_RECORDED_ARGUMENT_CHARS = 2000
+GROUNDING_FALLBACK_TEXT = (
+    "I'm sorry, I couldn't confirm the prices or links in my answer, so I won't guess. "
+    "Please ask again, or ask about one product at a time."
+)
+_CORRECTION_NOTE = (
+    "Your last answer contained information that does not appear in the tool results or in the earlier "
+    "conversation: {problems}. Do not guess. Write the answer again using ONLY prices and links that appear "
+    "in the tool results. If you do not have a value, say you do not have it."
+)
 
 
 class AgentState(TypedDict):
@@ -71,6 +81,10 @@ class AgentResult:
     usage: TokenUsage | None
     stopped_early: bool
     truncated: bool
+    # What the response check did (plan 3.13): "off", "ok", "corrected" (one retry fixed it), "replaced"
+    # (the safe fallback was sent), or "logged" (a problem was found but only recorded).
+    guard: str = "off"
+    guard_issues: tuple[str, ...] = ()
 
 
 def _tool_message(call: ToolCallRequest, result: ToolResult) -> ChatMessage:
@@ -217,14 +231,86 @@ def run_agent(
         start, config={"recursion_limit": 2 * (settings.agent_max_tool_rounds + 3) + 4}
     )
 
+    text = final["text"] or FALLBACK_TEXT
+    model_calls = final["model_calls"]
+    input_tokens, output_tokens = final["input_tokens"], final["output_tokens"]
+    guard, guard_issues = "off", ()
+    if settings.response_checks != "off" and final["text"]:
+        checked = _check_answer(ai, final, history, user_message, settings.response_checks)
+        text, guard, guard_issues = checked.text, checked.status, checked.issues
+        model_calls += checked.model_calls
+        input_tokens += checked.input_tokens
+        output_tokens += checked.output_tokens
+
     usage = None
-    if final["input_tokens"] or final["output_tokens"]:
-        usage = TokenUsage(final["input_tokens"], final["output_tokens"])
+    if input_tokens or output_tokens:
+        usage = TokenUsage(input_tokens, output_tokens)
     return AgentResult(
-        text=final["text"] or FALLBACK_TEXT,
+        text=text,
         executions=tuple(final["executions"]),
-        model_calls=final["model_calls"],
+        model_calls=model_calls,
         usage=usage,
         stopped_early=final["stopped_early"],
         truncated=final["truncated"],
+        guard=guard,
+        guard_issues=guard_issues,
     )
+
+
+@dataclass(frozen=True)
+class _Checked:
+    text: str
+    status: str
+    issues: tuple[str, ...] = ()
+    model_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+def _check_answer(
+    ai: AIService, final: AgentState, history: Sequence[ChatMessage], user_message: str, mode: str
+) -> _Checked:
+    """Check the final answer against what it was allowed to know (app/agent/grounding.py).
+
+    If it contains an amount, a currency or a link that has no source: with mode "enforce" the AI is
+    asked ONCE to answer again from the tool results only; if the second answer is still ungrounded (or the
+    AI cannot be reached), a fixed honest message is sent instead. With mode "log" the answer is sent as it is
+    and the problem is only recorded.
+    """
+    answer = final["text"]
+    tool_text = tool_results_text(final["executions"])
+    earlier_answers = [m.content for m in history if m.role == "assistant"]
+    customer_messages = [m.content for m in history if m.role == "user"] + [user_message]
+
+    def violations_in(candidate: str) -> list[str]:
+        found = check_grounding(
+            candidate, tool_results=tool_text, earlier_answers=earlier_answers, customer_messages=customer_messages
+        )
+        return [violation.detail for violation in found]
+
+    issues = violations_in(answer)
+    if not issues:
+        return _Checked(answer, "ok")
+    logger.warning("response check failed (mode %s): %s", mode, "; ".join(issues))
+    if mode == "log":
+        return _Checked(answer, "logged", tuple(issues))
+
+    conversation = list(final["messages"])
+    if not (conversation and conversation[-1].role == "assistant" and conversation[-1].content == answer):
+        conversation.append(ChatMessage("assistant", answer))
+    conversation.append(ChatMessage("system", _CORRECTION_NOTE.format(problems="; ".join(issues))))
+    try:
+        retry = ai.generate(conversation, ())  # no tools: it may only re-write the answer
+    except AIServiceError:
+        logger.warning("could not ask the AI to correct its answer; sending the safe fallback")
+        return _Checked(GROUNDING_FALLBACK_TEXT, "replaced", tuple(issues))
+    used = {
+        "model_calls": 1,
+        "input_tokens": retry.usage.input_tokens if retry.usage else 0,
+        "output_tokens": retry.usage.output_tokens if retry.usage else 0,
+    }
+    if retry.text and not retry.tool_calls and not violations_in(retry.text):
+        logger.info("response check: the corrected answer is grounded")
+        return _Checked(retry.text, "corrected", tuple(issues), **used)
+    logger.warning("response check: the corrected answer is still ungrounded; sending the safe fallback")
+    return _Checked(GROUNDING_FALLBACK_TEXT, "replaced", tuple(issues), **used)

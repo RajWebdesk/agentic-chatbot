@@ -54,8 +54,8 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 - [x] 2.8 Pass appropriate conversation context to the AI
 - [x] 2.9 Add loading, error and retry handling
 - [x] 2.10 Test chat, history and error cases
-- [ ] 2.11 (V2) Manage model settings in the application: provider, model, temperature, token limits and other supported generation parameters (today only provider, model, max output tokens and reasoning effort come from `.env`; there is no temperature)
-- [ ] 2.12 (V2) Context-window management: select or summarise older messages and limit history by size (today only the last 20 messages are sent)
+- [x] 2.11 (V2) Manage model settings in the application: provider, model, temperature, token limits and other supported generation parameters (done 2026-12-03, D-067: `AI_TEMPERATURE` and `AI_TOP_P` added next to the existing model, token and reasoning settings, sent only when set and only to models that accept them; settings are global, per-project settings come with 6.3 and 7.12)
+- [x] 2.12 (V2) Context-window management: select or summarise older messages and limit history by size (done 2026-12-03, D-067: the history is cut to `CHAT_HISTORY_MAX_CHARS` characters, newest messages first, besides the 20-message limit; summarising the dropped part is an optional later improvement, D-064)
 
 **Deliverables:** Chat UI, chat API, AI service, stored conversations/messages, basic error handling.
 **Completion criteria:** A user can chat with the AI, leave and reopen a conversation, and continue with prior context.
@@ -74,10 +74,10 @@ A central AI-powered commerce assistant that supports multiple e-commerce busine
 - [x] 3.9 Handle tool failures, timeouts and invalid responses
 - [x] 3.10 Test tool selection and agent responses (evaluation set: 37 of 37 pass on Gemini, D-047)
 - [x] 3.11 (V2) Decide which tools use direct model tool calling and which are exposed through MCP-compatible interfaces, and document it (decided 2026-12-03, D-065: all four tools use direct tool calling and none uses MCP; tool definitions are kept MCP-shaped; rule and table in `ARCHITECTURE.md`, guarded by `tests/test_tool_mcp_shape.py`)
-- [ ] 3.12 (V2) Structured response types: normal answer, clarification request, product results, tool failure, confirmed action outcome (replies are plain text today)
-- [ ] 3.13 (V2) Runtime response checks: verify prices and links in an answer against the tool results before it is sent (these checks exist only in the evaluation harness today)
-- [ ] 3.14 (V2) Compare-products tool (V2 lists comparing products as MVP; today the model can only compare what one search returned)
-- [ ] 3.15 (V2) Record model usage per reply (tokens, latency, estimated cost) in a usage table (only tool calls are recorded today)
+- [x] 3.12 (V2) Structured response types: normal answer, clarification request, product results, tool failure, confirmed action outcome (done 2026-12-03, D-071: the backend decides the kind and attaches product cards built from real tool results; shown as cards in the chat page; `action_outcome` is reserved because no tool changes anything yet; checked live once the daily AI quota allows)
+- [x] 3.13 (V2) Runtime response checks: verify prices and links in an answer against the tool results before it is sent (done 2026-12-03, D-068: `app/agent/grounding.py`, one corrective retry then a safe message, `RESPONSE_CHECKS=enforce|log|off`; live: 24 of 24 real-store answers passed untouched)
+- [x] 3.14 (V2) Compare-products tool (done 2026-12-03, D-070: `compare_products` takes 2 to 4 product ids and returns them side by side with the price comparison worked out by the tool; tested offline, live check waits for the daily AI quota)
+- [x] 3.15 (V2) Record model usage per reply (tokens, latency, estimated cost) in a usage table (done 2026-12-03, D-072: migration 0006 applied with the owner's approval, one `usage_records` row saved with every reply, optional price settings for a cost estimate, per-project totals in `app/usage.py`; checked offline, a real end-to-end reply waits for the daily AI quota)
 
 Initial tools (mock data where necessary): `search_products`, `get_product_details` (including variants), `check_inventory`, `search_knowledge`. V2 also lists comparing products among the MVP product tools (task 3.14).
 
@@ -98,7 +98,7 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 - [x] 4.9 Implement inventory/availability checks where supported (verified live on the dev store, D-053)
 - [x] 4.10 Connect Shopify functions to the agent tools (factory prefers the connected store; checked end to end, D-053)
 - [x] 4.11 Add integration and failure tests (offline end-to-end and failure tests, plus the live real-store evaluation on the new store: 23 of 24 passed first time, the one failure was fixed, and a repeat run passed 47 of 48 with that one fixed too; the four earlier fixes were seen working live, D-054, D-055, D-056, D-059)
-- [ ] 4.12 (V2) Represent unsupported platform capabilities explicitly in the common commerce adapter interface (capability flags; the interface has none today)
+- [x] 4.12 (V2) Represent unsupported platform capabilities explicitly in the common commerce adapter interface (done 2026-12-03, D-069: each adapter declares a `Capability` set, tools check it first, new error code `unsupported`)
 
 **Deliverables:** Shopify connection, secure credential handling, adapter, real product search/details, normalized API responses.
 **Completion criteria:** The chatbot retrieves accurate products and details from a connected test store and handles API errors safely.
@@ -118,7 +118,7 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 - [x] 5.10 Connect knowledge search to the agent (seen live on 2026-12-03: 5 of 5 policy questions answered correctly from an uploaded document, English and Hinglish, with `search_knowledge` confirmed in the database for each, D-059)
 - [x] 5.11 Return source references where appropriate (each piece is labelled 'Document > Heading'; the tool tells the AI to name it)
 - [x] 5.12 Test retrieval relevance and project separation (separation fully tested against the database; relevance measured live on a realistic 8-section policy: right section first for 20 of 20 questions, 0.60 cut-off kept, D-057; re-measure with real customer documents later)
-- [ ] 5.13 (V2) Evaluate local Sentence Transformers versus an embedding API and record the decision (the Gemini embeddings API is in use, chosen with the owner's approval in D-057, without evaluating a local model; open question D-062)
+- [ ] 5.13 (V2) Evaluate local Sentence Transformers versus an embedding API and record the decision (the Gemini embeddings API is in use, chosen with the owner's approval in D-057, without evaluating a local model; open question D-062; download sizes measured 2026-12-03 without downloading: `multilingual-e5-small` about 493 MB (MIT), `paraphrase-multilingual-MiniLM-L12-v2` about 500 MB (Apache 2.0), English-only `all-MiniLM-L6-v2` about 92 MB, `sentence-transformers` itself 0.8 MB plus PyTorch (the default PyPI build is 539 MB plus NVIDIA libraries; the CPU-only build could not be measured) and its libraries; waiting for the owner's approval of the downloads)
 - [x] 5.14 (V2) Protect against prompt injection in retrieved documents (tool note, prompt rule and tests with hostile text, D-057 and D-059)
 
 **Deliverables:** Document upload/processing, chunking, embedding storage, semantic retrieval, agent integration, source references.
@@ -142,7 +142,7 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 - [ ] 6.13 (V2) Define and implement customer identity: anonymous customer sessions and authenticated customer identity where available; tie conversations to the project AND the customer/session (open question D-063)
 - [ ] 6.14 (V2) Evaluate PostgreSQL Row-Level Security and record the decision (D-011)
 - [ ] 6.15 (V2) Extend the isolation tests to sessions, caches, conversations and tools, and add an end-to-end demo of two projects through the central agent (V2 names this as the MVP proof)
-- [ ] 6.16 (V2) Write `SECURITY.md` and `DATABASE_DESIGN.md`
+- [x] 6.16 (V2) Write `SECURITY.md` and `DATABASE_DESIGN.md` (done 2026-12-03; `docs/SECURITY.md` and `docs/DATABASE_DESIGN.md`)
 
 **Deliverables:** Project management, trusted project resolver, project context, scoped integrations/tools/RAG, memberships, roles, isolation tests.
 **Completion criteria:** At least two projects, possibly on different platforms, with different stores, product data and policies. A user in one project cannot access another project's data, and a customer widget always uses its validated project context. Isolation is enforced by backend/database logic, not merely by AI instructions.
@@ -268,9 +268,9 @@ Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10, completed in seq
 | Phase | Name | Status | Completion checkpoint |
 |---|---|---|---|
 | 1 | Project Foundation | Done (2026-12-01) | Local app, frontend/backend connection, and DB verified |
-| 2 | Basic AI Chatbot | Done (2026-12-01); task 2.1 completed 2026-12-02. V2 additions 2.11 and 2.12 open | Chat and persisted history work (verified with the fake AI) |
-| 3 | Central AI Agent and Tool System | Done (2026-12-02); committed and pushed. V2 additions 3.12 to 3.15 open | Agent can safely select and execute tools |
-| 4 | Shopify Integration | Done (2026-12-03), 4.3 deferred to Phase 7 (D-049). V2 addition 4.12 open | Real store product data retrieved accurately (live evaluation 23 of 24, then fixed, D-059) |
+| 2 | Basic AI Chatbot | Done (2026-12-01); task 2.1 completed 2026-12-02. V2 additions 2.11 and 2.12 done (D-067) | Chat and persisted history work (verified with the fake AI) |
+| 3 | Central AI Agent and Tool System | Done (2026-12-02); committed and pushed. V2 additions 3.11 to 3.15 done (D-065, D-068, D-070, D-071, D-072) | Agent can safely select and execute tools |
+| 4 | Shopify Integration | Done (2026-12-03), 4.3 deferred to Phase 7 (D-049). V2 addition 4.12 done (D-069) | Real store product data retrieved accurately (live evaluation 23 of 24, then fixed, D-059) |
 | 5 | Knowledge Base and RAG | Done (2026-12-03). V2 addition 5.13 open | Project documents retrieved and used with sources (seen live, D-059) |
 | 6 | Multi-Project and Tenant Isolation | Not started | Projects remain isolated across data and tools |
 | 7 | Dashboard and Project Management | Not started | Owners/admins can manage projects and settings |
@@ -288,7 +288,7 @@ Phase 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10, completed in seq
 - `docs/DEVELOPMENT_GUIDE.md` - local setup, commands, workflow
 - `docs/HANDOFF.md` - current state and next steps for a new session
 - `docs/SCOPE_V2_GAP_ANALYSIS.md` - Scope V2 compared with what is built
-- `docs/SECURITY.md` and `docs/DATABASE_DESIGN.md` - required by Plan V2, **not written yet** (task 6.16)
+- `docs/SECURITY.md` and `docs/DATABASE_DESIGN.md` - required by Plan V2, written 2026-12-03 (task 6.16)
 - `CHANGELOG.md` - important changes over time
 
 ## 9. MVP Boundary

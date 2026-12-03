@@ -112,6 +112,7 @@ Scope V2 asks us to document which tools use direct application tool calling and
 |---|---|---|
 | `search_products` | direct tool calling | inside our backend, through the executor's five gates |
 | `get_product_details` | direct tool calling | inside our backend, through the executor's five gates |
+| `compare_products` | direct tool calling | inside our backend, through the executor's five gates |
 | `check_inventory` | direct tool calling | inside our backend, through the executor's five gates |
 | `search_knowledge` | direct tool calling | inside our backend, through the executor's five gates |
 

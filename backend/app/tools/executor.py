@@ -22,7 +22,12 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.commerce.adapter import CommerceError, StoreNotConnectedError, StoreUnavailableError
+from app.commerce.adapter import (
+    CommerceError,
+    StoreNotConnectedError,
+    StoreUnavailableError,
+    UnsupportedCapabilityError,
+)
 from app.config import settings
 from app.tools.context import ToolContext
 from app.tools.errors import ToolNotFoundError
@@ -145,6 +150,8 @@ def execute_tool(
         return finish(ToolResult.failure(ErrorCode.TIMEOUT, "The lookup took too long."))
     except ToolNotFoundError as error:
         return finish(ToolResult.failure(ErrorCode.NOT_FOUND, str(error)))
+    except UnsupportedCapabilityError as error:
+        return finish(ToolResult.failure(ErrorCode.UNSUPPORTED, str(error)))
     except StoreNotConnectedError:
         return finish(
             ToolResult.failure(ErrorCode.STORE_NOT_CONNECTED, "This store is not connected yet.")

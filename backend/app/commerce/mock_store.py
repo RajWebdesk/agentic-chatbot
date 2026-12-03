@@ -7,6 +7,7 @@ project's mock store can never return another project's products.
 import re
 from collections.abc import Mapping, Sequence
 
+from app.commerce.adapter import Capability
 from app.commerce.mock_data import RawProduct
 from app.commerce.models import (
     InventoryInfo,
@@ -45,6 +46,13 @@ class MockCommerceAdapter:
         self._products = {p.id: p for p in catalogue}
         # "Inventory, where permitted" (Scope 5.6): exact counts are hidden by default.
         self._expose_quantities = expose_quantities
+
+    @property
+    def capabilities(self) -> frozenset[Capability]:
+        supported = {Capability.PRODUCT_SEARCH, Capability.PRODUCT_DETAILS, Capability.INVENTORY, Capability.PRICE_SORTING}
+        if self._expose_quantities:
+            supported.add(Capability.EXACT_STOCK_QUANTITIES)
+        return frozenset(supported)
 
     # --- conversion from raw data to the common shapes ---
 

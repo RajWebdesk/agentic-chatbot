@@ -9,6 +9,7 @@ from app.tools.base import Tool
 from app.tools.registry import ToolRegistry
 from app.tools.schemas import (
     CheckInventoryArgs,
+    CompareProductsArgs,
     GetProductDetailsArgs,
     SearchKnowledgeArgs,
     SearchProductsArgs,
@@ -43,6 +44,19 @@ def build_default_registry() -> ToolRegistry:
             ),
             args_model=GetProductDetailsArgs,
             handler=commerce_tools.get_product_details,
+        )
+    )
+    registry.register(
+        Tool(
+            name="compare_products",
+            description=(
+                "Compare two to four products side by side: price, stock, available options (sizes and "
+                "colours), category and a short description. Use it when the customer asks which product is "
+                "cheaper, better or different, or to compare specific products, after finding their ids with "
+                "search_products. Use only the fields returned; do not add details that are not in the result."
+            ),
+            args_model=CompareProductsArgs,
+            handler=commerce_tools.compare_products,
         )
     )
     registry.register(

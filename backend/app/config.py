@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     # re-run the evaluation (it prints the settings in its report).
     ai_temperature: float | None = Field(default=None, ge=0, le=2)
     ai_top_p: float | None = Field(default=None, gt=0, le=1)
+    # Optional: what the model costs, in US dollars per million tokens (from the provider's price list). Only when BOTH
+    # are set does each usage record get an estimated cost (plan task 3.15); prices are never guessed.
+    ai_input_price_per_million_tokens: float | None = Field(default=None, ge=0)
+    ai_output_price_per_million_tokens: float | None = Field(default=None, ge=0)
 
     # Key that seals store access tokens before they are saved in the database (Fernet).
     # Create one with: uv run python -m scripts.make_encryption_key --write
@@ -73,6 +77,8 @@ class Settings(BaseSettings):
     # bigger (more expensive) AI request.
     max_message_chars: int = 2000  # NOTE: also used when the request schema is defined
     chat_history_limit: int = 20  # most recent messages sent to the AI as context
+    # ...and at most this many characters of them (about 3,000 tokens), oldest dropped first (V2 5.6).
+    chat_history_max_chars: int = Field(default=12000, ge=1000)
 
     # Tool limits (Phase 3). A tool must not run forever or flood the AI with data.
     tool_timeout_seconds: float = 10.0
@@ -120,6 +126,11 @@ class Settings(BaseSettings):
     # Agent loop limits (Phase 3). They cap cost and stop a confused AI from looping.
     agent_max_tool_rounds: int = 4  # times the AI may ask for tools in one customer message
     agent_max_calls_per_round: int = 4  # tools it may request at once
+    # Runtime response checks (Scope V2 section 8, plan 3.13). Before an answer is sent, its prices, currencies
+    # and links are checked against the tool results and earlier answers (app/agent/grounding.py).
+    # enforce = one corrective retry, then a safe fallback message; log = only record the problem;
+    # off = no check. Keep "enforce" for real customers.
+    response_checks: Literal["enforce", "log", "off"] = "enforce"
 
     model_config = SettingsConfigDict(
         env_file=(ROOT_DIR / ".env", BACKEND_DIR / ".env"),
@@ -135,6 +146,8 @@ class Settings(BaseSettings):
         "knowledge_embedding_model",
         "ai_temperature",
         "ai_top_p",
+        "ai_input_price_per_million_tokens",
+        "ai_output_price_per_million_tokens",
         mode="before",
     )
     @classmethod

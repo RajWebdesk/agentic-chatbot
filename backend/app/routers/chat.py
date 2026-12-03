@@ -1,13 +1,16 @@
 """Chat endpoints: send a message, and read a conversation's history."""
 
 import logging
+import time
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.agent.loop import run_agent
+from app.agent.history import fit_history
+from app.agent.loop import FALLBACK_TEXT, GROUNDING_FALLBACK_TEXT, run_agent
+from app.agent.reply_info import ReplyInfo, ToolRecord, build_reply_info
 from app.agent.prompts import build_system_prompt
 from app.ai.base import AIService
 from app.ai.factory import get_ai_service
@@ -16,10 +19,11 @@ from app.config import settings
 from app.db import get_db
 from app.deps import get_current_project_id
 from app.models import Conversation, Message, ToolCall
-from app.schemas import ChatRequest, ChatResponse, ConversationMessages, MessageOut
+from app.schemas import ChatRequest, ChatResponse, ConversationMessages, MessageOut, ProductCardOut, ReplyOut
 from app.tools.context import ToolContext
 from app.tools.default_registry import default_registry
 from app.tools.executor import clean_for_storage
+from app.usage import build_usage_record
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +32,17 @@ router = APIRouter(prefix="/api")
 # Same answer for "does not exist" and "belongs to another project", so nobody can
 # discover which conversation ids exist elsewhere.
 CONVERSATION_NOT_FOUND = HTTPException(status_code=404, detail="Conversation not found")
+
+
+_NOTICE_TEXTS = frozenset({FALLBACK_TEXT, GROUNDING_FALLBACK_TEXT})
+
+
+def _reply_out(info: ReplyInfo) -> ReplyOut:
+    return ReplyOut(
+        kind=info.kind.value,
+        products=[ProductCardOut(**vars(card)) for card in info.products],
+        error_code=info.error_code,
+    )
 
 
 def _conversation_exists(db: Session, project_id: uuid.UUID, conversation_id: uuid.UUID) -> bool:
@@ -68,12 +83,16 @@ def chat(
             .order_by(Message.id.desc())
             .limit(settings.chat_history_limit)
         ).all()
-        history = [ChatMessage(role=m.role, content=m.content) for m in reversed(recent)]
+        history = fit_history(
+            [ChatMessage(role=m.role, content=m.content) for m in reversed(recent)],
+            settings.chat_history_max_chars,
+        )
 
     db.rollback()  # ends the read-only transaction so no connection is held during the AI call
 
     # The tool context is built here, by the backend, from the resolved project. The AI
     # can neither see nor change it, so its tools can only reach this project's data.
+    started = time.perf_counter()
     agent = run_agent(
         ai,
         default_registry,
@@ -82,6 +101,7 @@ def chat(
         body.message,
         system_prompt=build_system_prompt(),
     )
+    latency_ms = round((time.perf_counter() - started) * 1000)  # the whole answer: AI and tools together
     reply_text = agent.text.replace("\x00", "")  # PostgreSQL cannot store NUL characters
 
     if conversation_id is None:
@@ -130,6 +150,20 @@ def chat(
                 duration_ms=execution.duration_ms,
             )
         )
+    # What this reply used (AI requests, tokens, tools, time, response-check outcome), saved with the reply (plan 3.15).
+    db.add(
+        build_usage_record(
+            project_id=project_id,
+            conversation_id=conversation_id,
+            message_id=assistant_row.id,
+            model_calls=agent.model_calls,
+            input_tokens=agent.usage.input_tokens if agent.usage else 0,
+            output_tokens=agent.usage.output_tokens if agent.usage else 0,
+            tool_calls=len(agent.executions),
+            latency_ms=latency_ms,
+            guard=agent.guard,
+        )
+    )
     db.commit()
 
     logger.info(
@@ -139,10 +173,22 @@ def chat(
         agent.model_calls,
         len(agent.executions),
     )
+    records = [
+        ToolRecord(
+            name=e.tool_name,
+            ok=e.result.ok,
+            error_code=e.result.error.code.value if e.result.error else None,
+            data=e.result.data,
+        )
+        for e in agent.executions
+    ]
+    notice = agent.guard == "replaced" or agent.text in _NOTICE_TEXTS
+    assistant_out = MessageOut.model_validate(assistant_row)
+    assistant_out.reply = _reply_out(build_reply_info(reply_text, records, notice=notice))
     return ChatResponse(
         conversation_id=conversation_id,
         user_message=MessageOut.model_validate(user_row),
-        assistant_message=MessageOut.model_validate(assistant_row),
+        assistant_message=assistant_out,
     )
 
 
@@ -161,7 +207,26 @@ def get_messages(
         .where(Message.conversation_id == conversation_id, Message.project_id == project_id)
         .order_by(Message.id)
     ).all()
-    return ConversationMessages(
-        conversation_id=conversation_id,
-        messages=[MessageOut.model_validate(m) for m in rows],
-    )
+    # Rebuild each reply's kind and product cards from the tool calls that were saved with it.
+    saved_calls = db.scalars(
+        select(ToolCall)
+        .where(ToolCall.conversation_id == conversation_id, ToolCall.project_id == project_id)
+        .order_by(ToolCall.message_id, ToolCall.sequence)
+    ).all()
+    records_by_message: dict[int, list[ToolRecord]] = {}
+    for call in saved_calls:
+        result = call.result if isinstance(call.result, dict) else {}
+        data = result.get("data") if call.ok else None
+        records_by_message.setdefault(call.message_id, []).append(
+            ToolRecord(name=call.tool_name, ok=call.ok, error_code=call.error_code, data=data if isinstance(data, dict) else None)
+        )
+    messages = []
+    for row in rows:
+        out = MessageOut.model_validate(row)
+        if row.role == "assistant":
+            info = build_reply_info(
+                row.content, records_by_message.get(row.id, []), notice=row.content in _NOTICE_TEXTS
+            )
+            out.reply = _reply_out(info)
+        messages.append(out)
+    return ConversationMessages(conversation_id=conversation_id, messages=messages)

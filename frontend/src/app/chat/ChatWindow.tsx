@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   ChatApiError,
   MAX_MESSAGE_CHARS,
@@ -9,6 +9,7 @@ import {
   sendMessage,
   type ChatMessage,
 } from "@/lib/chatApi";
+import ProductCards from "./ProductCards";
 import RichText from "./RichText";
 import styles from "./chat.module.css";
 
@@ -178,15 +179,23 @@ export default function ChatWindow() {
 
         {isEmpty && <p className={styles.hint}>Say hello to start a conversation.</p>}
 
-        {messages.map((message) => (
-          <div
-            key={message.id}
-            className={`${styles.bubble} ${message.role === "user" ? styles.user : styles.assistant}`}
-          >
-            <span className={styles.srOnly}>{message.role === "user" ? "You: " : "Assistant: "}</span>
-            {message.role === "assistant" ? <RichText text={message.content} /> : message.content}
-          </div>
-        ))}
+        {messages.map((message) => {
+          const kind = message.reply?.kind;
+          const caution = kind === "tool_failure" || kind === "notice";
+          return (
+            <Fragment key={message.id}>
+              <div
+                className={`${styles.bubble} ${message.role === "user" ? styles.user : styles.assistant} ${caution ? styles.caution : ""}`}
+              >
+                <span className={styles.srOnly}>{message.role === "user" ? "You: " : "Assistant: "}</span>
+                {message.role === "assistant" ? <RichText text={message.content} /> : message.content}
+              </div>
+              {message.role === "assistant" && message.reply?.products?.length ? (
+                <ProductCards products={message.reply.products} />
+              ) : null}
+            </Fragment>
+          );
+        })}
 
         {pending && (
           <div className={`${styles.bubble} ${styles.user} ${pending.status === "failed" ? styles.failed : styles.sending}`}>

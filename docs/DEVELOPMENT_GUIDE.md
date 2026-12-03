@@ -135,6 +135,14 @@ AI_MAX_OUTPUT_TOKENS=1500
 AI_REASONING_EFFORT=low
 ```
 
+**Model settings** the application manages (all optional except provider, key and model): `AI_MAX_OUTPUT_TOKENS`, `AI_REASONING_EFFORT`, `AI_TIMEOUT_SECONDS`, and the sampling settings `AI_TEMPERATURE` (0 to 2) and `AI_TOP_P` (above 0, up to 1). Leave the last two unset to use the provider's default. They are sent only when set and only to models that accept them (OpenAI's o-series and gpt-5 models do not, so they are skipped with a warning). `check_ai` and every evaluation report print the settings in use, so two runs can be compared. These settings are global for now; per-project settings come with the dashboard (plan tasks 6.3 and 7.12).
+
+**Conversation history sent to the AI:** at most `CHAT_HISTORY_LIMIT` messages (default 20) and at most `CHAT_HISTORY_MAX_CHARS` characters (default 12000, about 3,000 tokens). The newest messages are kept, the oldest are dropped first, a message is never cut in half, and the history always starts with a customer message.
+
+**Usage records:** every reply saves one row in `usage_records` (AI requests, tokens, tools, time, what the response check did). The estimated cost is filled only when you set both `AI_INPUT_PRICE_PER_MILLION_TOKENS` and `AI_OUTPUT_PRICE_PER_MILLION_TOKENS` (dollars per million tokens, from the provider's price list); otherwise it stays empty. Totals per project: `app.usage.usage_summary`. Look at the rows with `docker exec agentic-chatbot-db psql -U chatbot -d chatbot -c "select * from usage_records order by id desc limit 5"`.
+
+**Response checks:** `RESPONSE_CHECKS` (default `enforce`) checks every answer's prices, currencies and links against the tool results before it is sent: one corrective retry, then a fixed safe message. `log` only records problems, `off` disables the check. Every evaluation report prints how many answers were ok, corrected or replaced.
+
 **Privacy:** a free AI Studio key lets Google use prompts and responses to improve its products, and humans may read them. With a free key use only test messages and the mock store, never real customer data or personal details. Real customers need a paid key from a billing-enabled Google Cloud project (then set `GEMINI_KEY_IS_PAID=true`). The backend refuses a free-tier key unless `ENVIRONMENT=development`.
 
 Check the connection with `uv run python -m scripts.check_ai` (run from `backend/`). It prints the settings in use (never the key) and sends two tiny invented test messages. Restart the backend after changing `.env`. To switch to OpenAI later, set `AI_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL`.

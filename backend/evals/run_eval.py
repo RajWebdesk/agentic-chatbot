@@ -19,6 +19,7 @@ costs money on a paid key, depends on a real model, and can differ from run to r
 """
 
 import argparse
+from collections import Counter
 import json
 import sys
 import time
@@ -30,6 +31,7 @@ from app.agent.loop import run_agent
 from app.agent.prompts import build_system_prompt
 from app.ai.base import AIService
 from app.ai.factory import get_ai_service
+from app.ai.model_settings import describe_sampling
 from app.ai.types import AIServiceError, AITimeoutError, AIUnavailableError, ChatMessage
 from app.config import settings
 from app.models import DEFAULT_PROJECT_ID
@@ -82,6 +84,7 @@ def run_case(ai: AIService, case: Case, sleep=time.sleep) -> CaseResult:
                 result.input_tokens = agent.usage.input_tokens if agent.usage else 0
                 result.output_tokens = agent.usage.output_tokens if agent.usage else 0
                 result.stopped_early, result.truncated = agent.stopped_early, agent.truncated
+                result.guard, result.guard_issues = agent.guard, list(agent.guard_issues)
                 result.findings = evaluate(case, agent.text, agent.executions, earlier_executions)
     except AIServiceError as error:
         result.error = f"{type(error).__name__}: {error}"
@@ -129,6 +132,8 @@ def write_report(
         f"FAIL {counts['FAIL']}  ERROR {counts['ERROR']}",
         f"- Model calls: {sum(r.model_calls for r in results)}, input tokens: {sum(r.input_tokens for r in results)}, "
         f"output tokens: {sum(r.output_tokens for r in results)}",
+        "- Response checks (mode " + settings.response_checks + "): "
+        + (", ".join(f"{name} {n}" for name, n in sorted(Counter(r.guard or "n/a" for r in results).items())) or "none"),
         "- FAIL = a hard rule broke. REVIEW = a person should read it. All messages are invented test data.",
         "",
     ]
@@ -155,6 +160,7 @@ def write_report(
                 {
                     "id": r.case.id, "category": r.case.category, "verdict": r.verdict, "answer": r.answer,
                     "tools": r.tools, "model_calls": r.model_calls, "error": r.error,
+                    "guard": r.guard, "guard_issues": r.guard_issues,
                     "findings": [vars(f) for f in r.findings],
                 }
                 for r in results

@@ -53,12 +53,12 @@ Every "built" claim was checked in the code, not taken from memory.
 | # | V2 requirement | Status | What exists / what is missing |
 |---|---|---|---|
 | B1 | Provider layer; Gemini now, OpenAI later, selectable | BUILT | `AI_PROVIDER` = fake, openai or gemini. The OpenAI path has only been tested with a fake client, never with a real OpenAI key |
-| B2 | App-managed model settings: provider, model, temperature, token limits, other parameters | PARTIAL | Provider, model, max output tokens and reasoning effort come from `.env`. **No temperature** or other generation parameter; settings are global, not per project |
+| B2 | App-managed model settings: provider, model, temperature, token limits, other parameters | BUILT | Done 2026-12-03 (D-067): provider, model, max output tokens, reasoning effort, timeout, `AI_TEMPERATURE` and `AI_TOP_P`, sent only when set and supported by the model. Global for now; per-project settings come with 6.3 and 7.12 |
 | B3 | Change or compare models without redesign | PARTIAL | Works by editing `.env`; the evaluation runner shows one model at a time |
 | B4 | System instructions: role, limits, clarification, safety, tool rules, language | BUILT | `app/agent/prompts.py`, evaluated (23 of 24, then fixed) |
 | B5 | Project-specific configuration that cannot override platform security rules | PARTIAL | Only the store name is a per-project placeholder |
-| B6 | Structured response types | MISSING | Replies are plain text; no kind (answer, clarification, product results, failure) |
-| B7 | Conversation context with selection or summarising | PARTIAL | Last 20 messages only (`chat_history_limit`); no summarising, no token-based limit |
+| B6 | Structured response types | BUILT | Done 2026-12-03 (D-071): the backend classifies each reply (answer, clarification, product results, tool failure, notice; action outcome reserved) and attaches product cards built from real tool results; shown as cards in the chat page |
+| B7 | Conversation context with selection or summarising | BUILT | Done 2026-12-03 (D-067): the latest 20 messages, also cut to a 12000-character budget, newest first. Summarising is optional and not built (D-064) |
 | B8 | Intent, clarification, typos, English and Hinglish | BUILT | Evaluation sets (37 fake-store, 24 real-store); Hinglish still slips to English about 1 time in 3 |
 
 ### C. Tools and MCP
@@ -68,10 +68,10 @@ Every "built" claim was checked in the code, not taken from memory.
 | C1 | Tool registry with schemas, validation, permissions, errors, extensible catalogue | BUILT | 4 tools, 5 executor gates, per-project permissions, results size-limited |
 | C2 | Document which tools use direct calling and which MCP; MCP-compatible interfaces where useful | BUILT | Decided 2026-12-03 (D-065): all four tools are direct calls, none uses MCP, documented in `ARCHITECTURE.md`; tool definitions are MCP-shaped and guarded by `tests/test_tool_mcp_shape.py` |
 | C3 | Product search, details and variants | BUILT | Verified live on the Shopify test store |
-| C4 | **Compare products** (listed as MVP in V2) and similar products | MISSING | No tool; the model only compares what a search returned. Similar products is not supported at all |
+| C4 | **Compare products** (listed as MVP in V2) and similar products | PARTIAL | Compare is built (2026-12-03, D-070: `compare_products`, price comparison worked out by the tool; live check pending the daily AI quota). Similar products is not built |
 | C5 | Availability / inventory | BUILT | `check_inventory`, exact numbers hidden unless allowed |
 | C6 | Knowledge search | BUILT | `search_knowledge` over uploaded documents |
-| C7 | Unsupported platform capabilities represented explicitly | MISSING | The adapter contract has no capability flags |
+| C7 | Unsupported platform capabilities represented explicitly | BUILT | Done 2026-12-03 (D-069): adapters declare a `Capability` set, tools check it, the `unsupported` error says so plainly |
 | C8 | Backend validates arguments; the AI never calls external APIs or sees credentials | BUILT | Executor gates, trusted `ToolContext`, tests |
 | C9 | Orders, tracking, cart, return and cancellation checks, support escalation | LATER | Phase 9 |
 
@@ -82,7 +82,7 @@ Every "built" claim was checked in the code, not taken from memory.
 | D1 | Shopify as first integration, official API | BUILT | Storefront API, read-only, live evaluation passed |
 | D2 | Store connection and authorization flow | LATER | Deferred to Phase 7 (D-049); today a store is connected with `scripts/connect_store` |
 | D3 | BigCommerce and Magento | LATER | Phase 9 |
-| D4 | Product data including images, shown to customers | PARTIAL | Image URLs are fetched and mapped, but no screen shows them (product cards are Phase 8) |
+| D4 | Product data including images, shown to customers | BUILT | Image URLs are fetched and shown in the chat page's product cards (D-071); the full widget is Phase 8 |
 
 ### E. Knowledge base and RAG
 
@@ -121,53 +121,53 @@ Every "built" claim was checked in the code, not taken from memory.
 | # | V2 requirement | Status | What exists / what is missing |
 |---|---|---|---|
 | H1 | Live data only from tool results; policies only from the project's sources | BUILT | Prompt, tool notes and evaluations; prices and links were never invented in the live runs |
-| H2 | **Runtime response checks** before an answer is sent | MISSING | The price and link grounding checks exist only in the evaluation harness, not in the running chat |
+| H2 | **Runtime response checks** before an answer is sent | BUILT | Done 2026-12-03 (D-068): prices, currencies and links are checked against the tool results and earlier answers; one correction, then a safe message |
 | H3 | Say so when information is unavailable, conflicting or stale | PARTIAL | Unavailable is handled; nothing detects conflicts or stale data |
 | H4 | Never report an action as done unless verified | LATER | No actions exist yet |
 | H5 | Log tool calls, failures and outcomes without secrets | BUILT | `tool_calls` table (tool, arguments, result, status, error code, duration) |
 | H6 | Evaluate tool choice, parameter accuracy, retrieval relevance, groundedness, refusals, false success | PARTIAL | Tool choice, groundedness and refusals covered; retrieval relevance only measured by hand (no formal cases); false success not applicable yet |
 | H7 | Timeouts, API downtime, rate limits, malformed responses, bounded retries, fallback messages | BUILT | AI and tool timeouts, one retry for the AI and for Shopify, safe 500 (D-058) |
-| H8 | Monitoring of errors, tool activity, latency, usage and cost | PARTIAL | Logs and tool durations exist; **no record of model tokens, latency or cost**, and no usage table |
+| H8 | Monitoring of errors, tool activity, latency, usage and cost | BUILT | Logs and tool durations; since 2026-12-03 (D-072) a `usage_records` row per reply with AI requests, tokens, tools, latency and an optional cost estimate, and per-project totals. A dashboard to look at them is Phase 7 |
 
 ### I. Documents
 
 | # | V2 requirement | Status | What exists / what is missing |
 |---|---|---|---|
-| I1 | `SECURITY.md` and `DATABASE_DESIGN.md` in the supporting documents | MISSING | The other seven listed documents exist |
+| I1 | `SECURITY.md` and `DATABASE_DESIGN.md` in the supporting documents | BUILT | Written 2026-12-03 (task 6.16) |
 
 ## 3. Phases we call "done" that V2 reopens
 
 | Phase | V2 item still open |
 |---|---|
-| 2 (basic chatbot) | Task 9: context-window management with selecting or summarising older messages (B7) |
-| 3 (agent and tools) | Task 8: decide direct tool calling versus MCP and document it (C2); response formatting and structured response types (B6) |
-| 4 (Shopify) | Task 3: store connection and authorisation flow, already deferred to Phase 7 (D2) |
+| 2 (basic chatbot) | ~~Task 9: context-window management (B7)~~ done 2026-12-03, D-067 |
+| 3 (agent and tools) | ~~Task 8: direct tool calling versus MCP (C2)~~ done (D-065); ~~structured response types (B6)~~ done (D-071) |
+| 4 (Shopify) | Task 3: store connection and authorisation flow, already deferred to Phase 7 (D2) |  Capability flags (4.12): done 2026-12-03, D-069.
 | 5 (knowledge base) | Task 7: evaluate local embeddings versus an API (E4) |
 
 ## 4. Count
 
-Of the 55 requirements above: **BUILT 20**, **PARTIAL 15**, **MISSING 10**, **LATER 10** (counted from the
-tables by script; C2 moved from MISSING to BUILT on 2026-12-03, D-065).
+Of the 55 requirements above: **BUILT 28**, **PARTIAL 12**, **MISSING 5**, **LATER 10** (counted from the
+tables by script, updated 2026-12-03 after D-065 to D-072).
 
-The 10 MISSING items fall into three groups:
+The 5 MISSING items left (2026-12-03) are all in or before Phase 6, or about rate limits:
 - Needed for Phase 6 (multi-project): A4 trusted project resolution, A5 customer and session identity,
   A7 public widget id, G2 Row-Level Security decision.
-- Small independent agent work: B6 structured responses, C4 compare products, C7 capability flags, H2 runtime
-  response checks (the C2 MCP decision is done).
-- Other: G6 our own rate limits (needed by the widget and production) and I1 the two missing documents.
+- G6 our own rate limits and abuse protection (needed by the widget and production, tasks 8.11 and 10.8).
+The small independent agent work is finished (C2, B2, B7, B6, C7, H2, H8, I1, and compare products in C4); the
+only small item left is 5.13 the embedding evaluation (needs the owner's approval of downloads).
 
 ## 5. Recommended order
 
 **A. Small, independent items we can do before or alongside Phase 6** (no new login or dashboard needed):
 
 1. ~~Decide MCP versus direct tool calling and write it down (C2).~~ Done 2026-12-03 (D-065).
-2. Add app-managed model settings, including temperature (B2).
-3. Add context management: summarise or trim older messages by size (B7).
-4. Add a runtime groundedness check on prices and links (H2).
-5. Add capability flags to the commerce adapter (C7).
-6. Record model tokens, latency and cost per reply, in a usage table (H8).
-7. Add structured response kinds (B6) and, if wanted, a compare-products tool (C4).
-8. Write `SECURITY.md` and `DATABASE_DESIGN.md` (I1).
+2. ~~Add app-managed model settings, including temperature (B2).~~ Done 2026-12-03 (D-067).
+3. ~~Add context management (B7).~~ Done 2026-12-03 (D-067), by size budget; summarising stays optional.
+4. ~~Add a runtime groundedness check on prices and links (H2).~~ Done 2026-12-03 (D-068).
+5. ~~Add capability flags to the commerce adapter (C7).~~ Done 2026-12-03 (D-069).
+6. ~~Record model tokens, latency and cost per reply, in a usage table (H8).~~ Done 2026-12-03 (D-072).
+7. ~~Add structured response kinds (B6) and a compare-products tool (C4).~~ Done 2026-12-03 (D-070, D-071); similar products is not built.
+8. ~~Write `SECURITY.md` and `DATABASE_DESIGN.md` (I1).~~ Done 2026-12-03.
 9. Decide the embedding question: accept the API choice and record it, or evaluate a local model (E4).
 
 **B. Fold into the Phase 6 design review** (they need your decisions): the richer project record (A2), trusted

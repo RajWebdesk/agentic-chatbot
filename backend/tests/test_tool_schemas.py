@@ -133,6 +133,7 @@ def test_error_codes_are_stable_strings():
         "not_found",
         "not_allowed",
         "store_not_connected",
+        "unsupported",  # added by plan task 4.12: the store platform cannot do what was asked
         "unavailable",
         "timeout",
         "internal",

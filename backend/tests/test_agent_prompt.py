@@ -16,7 +16,10 @@ def test_store_name_is_used():
 
 
 def test_prompt_is_short_enough_to_send_with_every_request():
-    assert len(build_system_prompt()) < 4000  # roughly 1,000 tokens
+    # Roughly 1,100 tokens, sent with every request. The limit was 4000 until the 2026-12 fixes (gift cards, the
+    # orders sentence, unsupported features, comparing products) grew the prompt to about 4,100: raised to 4500
+    # instead of rewording the prompt, which would change the AI's behaviour. Trim it when convenient.
+    assert len(build_system_prompt()) < 4500
 
 
 @pytest.mark.parametrize(

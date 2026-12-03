@@ -291,3 +291,56 @@ class KnowledgeChunk(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+USAGE_GUARD_STATES = ("off", "ok", "corrected", "replaced", "logged")
+
+
+class UsageRecord(Base):
+    """What one assistant reply used: AI calls, tokens, tools and time (Scope V2 section 11, plan 3.15).
+
+    One row per assistant reply. It hangs off the reply with the same composite foreign key as `tool_calls`,
+    so a usage record can never be filed under another project than its message.
+    """
+
+    __tablename__ = "usage_records"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["message_id", "conversation_id", "project_id"],
+            ["messages.id", "messages.conversation_id", "messages.project_id"],
+            ondelete="CASCADE",
+            name="fk_usage_records_message_conversation_project",
+        ),
+        UniqueConstraint("message_id", name="uq_usage_records_message"),
+        CheckConstraint(
+            "model_calls >= 0 AND input_tokens >= 0 AND output_tokens >= 0 AND tool_calls >= 0 AND latency_ms >= 0",
+            name="ck_usage_records_counts",
+        ),
+        CheckConstraint(
+            "guard IN ('off', 'ok', 'corrected', 'replaced', 'logged')", name="ck_usage_records_guard"
+        ),
+        CheckConstraint(
+            "estimated_cost_micros IS NULL OR estimated_cost_micros >= 0", name="ck_usage_records_cost"
+        ),
+        # Usage is always read per project and period.
+        Index("ix_usage_records_project_created", "project_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    message_id: Mapped[int] = mapped_column(BigInteger)  # the assistant reply this belongs to
+    provider: Mapped[str] = mapped_column(String(20))  # "gemini", "openai" or "fake"
+    model: Mapped[str] = mapped_column(String(100))
+    model_calls: Mapped[int] = mapped_column(Integer)  # AI requests made for this reply (tool rounds, corrections)
+    input_tokens: Mapped[int] = mapped_column(Integer)
+    output_tokens: Mapped[int] = mapped_column(Integer)
+    tool_calls: Mapped[int] = mapped_column(Integer)
+    latency_ms: Mapped[int] = mapped_column(Integer)  # the whole answer, AI and tools together
+    guard: Mapped[str] = mapped_column(String(10))  # what the response check did (D-067's sibling: plan 3.13)
+    # Millionths of a US dollar, only when AI_INPUT_PRICE_PER_MILLION_TOKENS and AI_OUTPUT_PRICE_PER_MILLION_TOKENS
+    # are set: prices are the owner's input, never guessed.
+    estimated_cost_micros: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
