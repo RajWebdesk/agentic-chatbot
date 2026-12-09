@@ -4,6 +4,7 @@ Every project-owned table carries a `project_id` column (docs/DECISIONS.md, D-01
 so data from different businesses can never be mixed up.
 """
 
+import secrets
 import uuid
 from datetime import datetime
 from typing import Any
@@ -12,6 +13,7 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
@@ -33,6 +35,11 @@ from app.db_types import Vector
 # The migration that creates the `projects` table inserts it. Phase 6 replaces this
 # with real project resolution from the widget/session.
 DEFAULT_PROJECT_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+
+def new_widget_id() -> str:
+    """A fresh public widget id: 'wid_' plus 22 random URL-safe characters (128 bits)."""
+    return "wid_" + secrets.token_urlsafe(16)
+
 
 # Allowed values for messages.role. Phase 3 will add "tool" for tool results.
 MESSAGE_ROLES = ("user", "assistant")
@@ -60,9 +67,116 @@ class Project(Base):
         Uuid, primary_key=True, server_default=func.gen_random_uuid()
     )
     name: Mapped[str] = mapped_column(String(200))
+    # Public, unguessable identifier that the website widget will send (Phase 6, task 6.4).
+    # Safe to show in a browser: it names a project but grants nothing by itself.
+    public_widget_id: Mapped[str] = mapped_column(String(64), unique=True, default=new_widget_id)
+    status: Mapped[str] = mapped_column(String(20), server_default="active")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'suspended')", name="ck_projects_status"),
+    )
+
+
+class ProjectSettings(Base):
+    """One row per project: business details and per-project choices (Phase 6, task 6.3).
+
+    An empty (NULL) value means "use the platform default" (the value from the .env file).
+    `project_instructions` is added to the assistant's prompt BELOW the platform's security
+    rules, never instead of them.
+    """
+
+    __tablename__ = "project_settings"
+    __table_args__ = (
+        CheckConstraint("ai_temperature IS NULL OR (ai_temperature >= 0 AND ai_temperature <= 2)", name="ck_project_settings_temperature"),
+        CheckConstraint("ai_top_p IS NULL OR (ai_top_p > 0 AND ai_top_p <= 1)", name="ck_project_settings_top_p"),
+        CheckConstraint(
+            "knowledge_similarity_cutoff IS NULL OR (knowledge_similarity_cutoff >= 0 AND knowledge_similarity_cutoff <= 1)",
+            name="ck_project_settings_cutoff",
+        ),
+        CheckConstraint("knowledge_top_k IS NULL OR (knowledge_top_k >= 1 AND knowledge_top_k <= 20)", name="ck_project_settings_top_k"),
+        CheckConstraint("project_instructions IS NULL OR char_length(project_instructions) <= 2000", name="ck_project_settings_instructions"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    business_name: Mapped[str | None] = mapped_column(String(200))
+    support_email: Mapped[str | None] = mapped_column(String(254))
+    chatbot_name: Mapped[str | None] = mapped_column(String(80))
+    greeting: Mapped[str | None] = mapped_column(String(500))
+    project_instructions: Mapped[str | None] = mapped_column(Text)
+    ai_temperature: Mapped[float | None] = mapped_column(Float)
+    ai_top_p: Mapped[float | None] = mapped_column(Float)
+    knowledge_similarity_cutoff: Mapped[float | None] = mapped_column(Float)
+    knowledge_top_k: Mapped[int | None] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProjectOrigin(Base):
+    """A website allowed to use a project's widget (Phase 6, task 6.5).
+
+    `origin` is unique across ALL projects, so one website can never map to two projects.
+    Stored in normal form: lower-case scheme, host and optional port, no path.
+    """
+
+    __tablename__ = "project_origins"
+    __table_args__ = (
+        CheckConstraint(r"origin ~ '^https?://[^/\s]+$'", name="ck_project_origins_form"),
+        CheckConstraint("origin = lower(origin)", name="ck_project_origins_lowercase"),
+        Index("ix_project_origins_project", "project_id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=False), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    origin: Mapped[str] = mapped_column(String(300), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# Roles for project members (Phase 6, task 6.10). The permissions of each role are in
+# docs/PHASE6_DESIGN.md and are enforced by backend code, not by the AI.
+MEMBER_ROLES = ("owner", "admin", "staff")
+
+
+class ProjectMember(Base):
+    """A person who may manage a project. `user_id` has no foreign key yet: users arrive with login (Phase 7)."""
+
+    __tablename__ = "project_members"
+    __table_args__ = (CheckConstraint("role IN ('owner', 'admin', 'staff')", name="ck_project_members_role"),)
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    role: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VisitorSession(Base):
+    """One anonymous visitor of one project's widget (Phase 6, task 6.13, D-073).
+
+    The visitor holds a signed token naming this row (`app/sessions.py`). The row says which project the visitor
+    belongs to, so the project always comes from here and never from the request. Conversations belong to a
+    session, so one visitor cannot read another's conversation by guessing its id.
+    """
+
+    __tablename__ = "visitor_sessions"
+    __table_args__ = (
+        # Lets `conversations` point at (id, project_id) together: a conversation cannot be attached to a
+        # session of another project.
+        UniqueConstraint("id", "project_id", name="uq_visitor_sessions_id_project"),
+        CheckConstraint("expires_at > created_at", name="ck_visitor_sessions_expiry"),
+        Index("ix_visitor_sessions_project", "project_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    # The website that created the session (empty only for sessions made without a browser, in development/tests).
+    origin: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Conversation(Base):
@@ -72,13 +186,22 @@ class Conversation(Base):
         # belong to a different project than its conversation.
         UniqueConstraint("id", "project_id", name="uq_conversations_id_project"),
         CheckConstraint("status IN ('open', 'closed')", name="ck_conversations_status"),
+        # A conversation belongs to a visitor session OF THE SAME PROJECT (the database refuses anything else).
+        # Empty for the old development conversations made before sessions existed.
+        ForeignKeyConstraint(
+            ["session_id", "project_id"],
+            ["visitor_sessions.id", "visitor_sessions.project_id"],
+            name="fk_conversations_session_project",
+        ),
         Index("ix_conversations_project_updated", "project_id", "updated_at"),
+        Index("ix_conversations_session", "session_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid, primary_key=True, server_default=func.gen_random_uuid()
     )
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id"))
+    session_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     status: Mapped[str] = mapped_column(String(20), server_default="open")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

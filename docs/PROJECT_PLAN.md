@@ -127,19 +127,19 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 ### Phase 6 - Multi-Project and Tenant Isolation
 **Goal:** Multiple businesses share the platform without mixing data or actions.
 
-- [ ] 6.1 Design project and tenant database structures
-- [ ] 6.2 Implement project creation and management APIs
-- [ ] 6.3 Add project settings and configuration (V2: business details, platform, chatbot configuration, model settings and RAG settings per project, project instructions that can never override platform security rules)
-- [ ] 6.4 Generate public widget identifiers
-- [ ] 6.5 Implement trusted project resolution from widget/session/origin (V2: validate the website origin and the widget session, using trusted server-side mappings)
-- [ ] 6.6 Assemble project context on the backend
-- [ ] 6.7 Scope all commerce tools to the resolved project
-- [ ] 6.8 Scope knowledge-base retrieval to the resolved project
-- [ ] 6.9 Implement project membership
+- [x] 6.1 Design project and tenant database structures (done 2026-12-07: `PHASE6_DESIGN.md`; migration 0007 applied; D-077)
+- [x] 6.2 Implement project creation and management APIs (done 2026-12-07, development-only per D-075; no role checks until 6.10)
+- [x] 6.3 Add project settings and configuration (done 2026-12-07, D-077 and D-079: stored and editable through the API; business and assistant name, store notes, temperature, top_p and knowledge limit and cut-off are used for that project only; checked live. The greeting and support email are stored for the widget, Phase 8) (V2: business details, platform, chatbot configuration, model settings and RAG settings per project, project instructions that can never override platform security rules)
+- [x] 6.4 Generate public widget identifiers (done 2026-12-07: `projects.public_widget_id`, random, unique; the resolver that uses it is 6.5)
+- [x] 6.5 Implement trusted project resolution from widget/session/origin (done 2026-12-07, D-078: `POST /api/session` and `get_chat_session`; checked live) (V2: validate the website origin and the widget session, using trusted server-side mappings)
+- [x] 6.6 Assemble project context on the backend (done 2026-12-07, D-079: `app/project_context.py`, built from the resolved session; project id, session, names, notes, model and knowledge settings, platform)
+- [x] 6.7 Scope all commerce tools to the resolved project (done 2026-12-07: tools take the project only from the backend `ToolContext`; tested that a project without a store never reaches another project's store; full cross-project demo is 6.15)
+- [x] 6.8 Scope knowledge-base retrieval to the resolved project (done 2026-12-07: retrieval filters by the resolved project, with that project's own limit and cut-off; tested; full cross-project demo is 6.15)
+- [ ] 6.9 Implement project membership (PARTLY done 2026-12-07: the `project_members` table and its rules; no checks or API yet)
 - [ ] 6.10 Implement roles and access control
 - [ ] 6.11 Add tenant-isolation and authorization tests
-- [ ] 6.12 (V2) Identify the platform connected to each project, and the correct store and credentials, for every request
-- [ ] 6.13 (V2) Define and implement customer identity: anonymous customer sessions and authenticated customer identity where available; tie conversations to the project AND the customer/session (open question D-063)
+- [x] 6.12 (V2) Identify the platform connected to each project, and the correct store and credentials, for every request (done 2026-12-07, D-079: the context carries the platform of the project's own ACTIVE connection; the store adapter and credentials are loaded by project id only)
+- [ ] 6.13 (V2) (PARTLY done 2026-12-07, D-073 and D-078: anonymous sessions, conversations bound to project AND session; linking to a store customer account is Phase 9) Define and implement customer identity: anonymous customer sessions and authenticated customer identity where available; tie conversations to the project AND the customer/session (open question D-063)
 - [ ] 6.14 (V2) Evaluate PostgreSQL Row-Level Security and record the decision (D-011)
 - [ ] 6.15 (V2) Extend the isolation tests to sessions, caches, conversations and tools, and add an end-to-end demo of two projects through the central agent (V2 names this as the MVP proof)
 - [x] 6.16 (V2) Write `SECURITY.md` and `DATABASE_DESIGN.md` (done 2026-12-03; `docs/SECURITY.md` and `docs/DATABASE_DESIGN.md`)

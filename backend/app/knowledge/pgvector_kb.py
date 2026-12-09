@@ -61,11 +61,17 @@ class PgVectorKnowledgeBase:
         self._session_factory = session_factory
         self._min_similarity = settings.knowledge_min_similarity if min_similarity is None else min_similarity
 
-    def search(self, question: str, limit: int | None = None) -> list[KnowledgeSnippet]:
-        """The most relevant pieces for a question, best first; empty if nothing is similar enough."""
+    def search(
+        self, question: str, limit: int | None = None, min_similarity: float | None = None
+    ) -> list[KnowledgeSnippet]:
+        """The most relevant pieces for a question, best first; empty if nothing is similar enough.
+
+        `limit` and `min_similarity` override the defaults for this one search (a project's own settings).
+        """
         from app.db import SessionLocal
 
         wanted = settings.knowledge_search_limit if limit is None else limit
+        threshold = self._min_similarity if min_similarity is None else min_similarity
         count = min(max(wanted, 1), _MAX_LIMIT)
         query = vector_literal(self._embedder.embed_query(question), EMBEDDING_DIMENSIONS)
         with (self._session_factory or SessionLocal)() as db:
@@ -75,7 +81,7 @@ class PgVectorKnowledgeBase:
         snippets = [
             KnowledgeSnippet(source_title=source_label(row.title, row.heading), text=row.content)
             for row in rows
-            if row.similarity >= self._min_similarity
+            if row.similarity >= threshold
         ]
         logger.info(
             "knowledge search (project=%s): %d of %d pieces were similar enough",

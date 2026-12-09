@@ -7,7 +7,13 @@ from app.tools.schemas import KnowledgeSearchData, SearchKnowledgeArgs
 
 
 def search_knowledge(args: SearchKnowledgeArgs, context: ToolContext) -> dict[str, Any]:
-    snippets = context.knowledge().search(args.question)
+    # Only the settings the project really has are passed; everything else keeps the platform default.
+    options: dict[str, Any] = {}
+    if context.knowledge_limit is not None:
+        options["limit"] = context.knowledge_limit
+    if context.knowledge_min_similarity is not None:
+        options["min_similarity"] = context.knowledge_min_similarity
+    snippets = context.knowledge().search(args.question, **options)
     data = KnowledgeSearchData(found=bool(snippets), snippets=snippets).model_dump(mode="json")
     if snippets:
         data["note"] = (

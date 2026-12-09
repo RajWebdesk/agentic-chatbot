@@ -1,0 +1,81 @@
+"""Creates the two demo projects used to prove that businesses do not mix (Phase 6, task 6.15).
+
+Run from the repository root (the backend runs in Docker):
+
+    docker compose run --rm backend python -m scripts.create_demo_projects
+    docker compose run --rm backend python -m scripts.create_demo_projects --status
+
+Safe to run again: a demo project that already exists (same name) is left as it is. Only development: the script
+refuses to run anywhere else. It prints each project's PUBLIC widget id (which is safe to show) and nothing secret.
+It does not connect a store; the demo projects are for isolation tests and the multi-project demo.
+"""
+
+import argparse
+import sys
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.db import SessionLocal
+from app.models import Project
+from app.projects import create_project
+
+DEMO_PROJECTS = (
+    {
+        "name": "Demo Shop One",
+        "business_name": "Demo Shop One",
+        "chatbot_name": "Shop One Assistant",
+        "greeting": "Welcome to Demo Shop One! How can I help?",
+        "support_email": "support@shop-one.example.test",
+    },
+    {
+        "name": "Demo Shop Two",
+        "business_name": "Demo Shop Two",
+        "chatbot_name": "Shop Two Assistant",
+        "greeting": "Hello from Demo Shop Two. What are you looking for?",
+        "support_email": "support@shop-two.example.test",
+    },
+)
+
+
+def create_demo_projects(db: Session) -> list[tuple[str, str, bool]]:
+    """Create the demo projects that do not exist yet. Returns (name, widget id, was_created) for each."""
+    results: list[tuple[str, str, bool]] = []
+    for spec in DEMO_PROJECTS:
+        values = {key: value for key, value in spec.items() if key != "name"}
+        existing = db.scalar(select(Project).where(Project.name == spec["name"]))
+        if existing is not None:
+            results.append((existing.name, existing.public_widget_id, False))
+            continue
+        project = create_project(db, spec["name"], **values)
+        results.append((project.name, project.public_widget_id, True))
+    db.commit()
+    return results
+
+
+def show_status(db: Session) -> list[tuple[str, str, str]]:
+    """(name, widget id, status) of every project."""
+    return [(p.name, p.public_widget_id, p.status) for p in db.scalars(select(Project).order_by(Project.created_at))]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Create the two demo projects (development only).")
+    parser.add_argument("--status", action="store_true", help="only list the projects")
+    args = parser.parse_args(argv)
+
+    if settings.environment != "development":
+        print("Refusing to run: this script is for development only.")
+        return 1
+    with SessionLocal() as db:
+        if args.status:
+            for name, widget_id, status in show_status(db):
+                print(f"{name}: {widget_id} ({status})")
+            return 0
+        for name, widget_id, created in create_demo_projects(db):
+            print(f"{'created' if created else 'exists '}  {name}: {widget_id}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

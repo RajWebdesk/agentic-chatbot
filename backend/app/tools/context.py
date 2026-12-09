@@ -27,10 +27,30 @@ class ToolContext:
     knowledge_resolver: Callable[[uuid.UUID], KnowledgeBase] = field(
         default=get_knowledge_base, repr=False
     )
+    # This project's own knowledge search settings (Phase 6, task 6.3). None means the platform default.
+    knowledge_limit: int | None = None
+    knowledge_min_similarity: float | None = None
 
     @classmethod
-    def for_project(cls, project_id: uuid.UUID) -> "ToolContext":
-        return cls(project_id=project_id, allowed_tools=get_allowed_tools(project_id))
+    def for_project(
+        cls,
+        project_id: uuid.UUID,
+        *,
+        allowed_tools: frozenset[str] | None = None,
+        knowledge_limit: int | None = None,
+        knowledge_min_similarity: float | None = None,
+    ) -> "ToolContext":
+        """The context for a project the backend has resolved.
+
+        Without `allowed_tools` the fixed permission table decides (a project not in it may use NO tool). The chat
+        endpoint passes the tools of a resolved, active project; the AI never chooses any of these values.
+        """
+        return cls(
+            project_id=project_id,
+            allowed_tools=get_allowed_tools(project_id) if allowed_tools is None else allowed_tools,
+            knowledge_limit=knowledge_limit,
+            knowledge_min_similarity=knowledge_min_similarity,
+        )
 
     def commerce(self) -> CommerceAdapter:
         """This project's store (raises StoreNotConnectedError if it has none)."""

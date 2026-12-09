@@ -17,8 +17,12 @@ from app.ai.factory import get_ai_service
 from app.ai.types import ChatMessage
 from app.config import settings
 from app.db import get_db
-from app.deps import get_current_project_id
+from app.ai.model_settings import with_project_sampling
+from app.deps import get_chat_session, get_project_context
 from app.models import Conversation, Message, ToolCall
+from app.project_context import ProjectContext
+from app.sessions import ResolvedSession
+from app.tools.permissions import ALL_TOOL_NAMES
 from app.schemas import ChatRequest, ChatResponse, ConversationMessages, MessageOut, ProductCardOut, ReplyOut
 from app.tools.context import ToolContext
 from app.tools.default_registry import default_registry
@@ -45,10 +49,13 @@ def _reply_out(info: ReplyInfo) -> ReplyOut:
     )
 
 
-def _conversation_exists(db: Session, project_id: uuid.UUID, conversation_id: uuid.UUID) -> bool:
+def _conversation_exists(db: Session, visitor: ResolvedSession | ProjectContext, conversation_id: uuid.UUID) -> bool:
+    """Is this conversation in the visitor's project AND the visitor's own session? (Same answer for both failures.)"""
     found = db.scalar(
         select(Conversation.id).where(
-            Conversation.id == conversation_id, Conversation.project_id == project_id
+            Conversation.id == conversation_id,
+            Conversation.project_id == visitor.project_id,
+            Conversation.session_id == visitor.session_id,
         )
     )
     return found is not None
@@ -58,7 +65,7 @@ def _conversation_exists(db: Session, project_id: uuid.UUID, conversation_id: uu
 def chat(
     body: ChatRequest,
     db: Session = Depends(get_db),
-    project_id: uuid.UUID = Depends(get_current_project_id),
+    visitor: ProjectContext = Depends(get_project_context),
     ai: AIService = Depends(get_ai_service),
 ) -> ChatResponse:
     """Send one user message and get the assistant's reply.
@@ -71,11 +78,13 @@ def chat(
          record of every tool used, together.
     A failed AI call therefore saves nothing, so the user can safely retry.
     """
+    # The project and the visitor come from the signed session (get_chat_session), never from the request.
+    project_id = visitor.project_id
     conversation_id = body.conversation_id
     history: list[ChatMessage] = []
 
     if conversation_id is not None:
-        if not _conversation_exists(db, project_id, conversation_id):
+        if not _conversation_exists(db, visitor, conversation_id):
             raise CONVERSATION_NOT_FOUND
         recent = db.scalars(
             select(Message)
@@ -90,22 +99,33 @@ def chat(
 
     db.rollback()  # ends the read-only transaction so no connection is held during the AI call
 
-    # The tool context is built here, by the backend, from the resolved project. The AI
-    # can neither see nor change it, so its tools can only reach this project's data.
+    # The tool context and the prompt are built here, by the backend, from the resolved project and ITS settings. The
+    # AI can neither see nor change them, so its tools can only reach this project's data. Every active project may
+    # use all tools for now (they are read-only); choosing tools per project comes with the dashboard (Phase 7).
+    tool_context = ToolContext.for_project(
+        project_id,
+        allowed_tools=ALL_TOOL_NAMES,
+        knowledge_limit=visitor.knowledge_top_k,
+        knowledge_min_similarity=visitor.knowledge_similarity_cutoff,
+    )
     started = time.perf_counter()
     agent = run_agent(
-        ai,
+        with_project_sampling(ai, visitor.ai_temperature, visitor.ai_top_p),
         default_registry,
-        ToolContext.for_project(project_id),
+        tool_context,
         history,
         body.message,
-        system_prompt=build_system_prompt(),
+        system_prompt=build_system_prompt(
+            visitor.business_name,
+            assistant_name=visitor.assistant_name,
+            project_instructions=visitor.project_instructions,
+        ),
     )
     latency_ms = round((time.perf_counter() - started) * 1000)  # the whole answer: AI and tools together
     reply_text = agent.text.replace("\x00", "")  # PostgreSQL cannot store NUL characters
 
     if conversation_id is None:
-        conversation = Conversation(project_id=project_id)
+        conversation = Conversation(project_id=project_id, session_id=visitor.session_id)
         db.add(conversation)
         db.flush()
         conversation_id = conversation.id
@@ -114,7 +134,11 @@ def chat(
         # deleted while we waited for the AI.
         touched = db.execute(
             update(Conversation)
-            .where(Conversation.id == conversation_id, Conversation.project_id == project_id)
+            .where(
+                Conversation.id == conversation_id,
+                Conversation.project_id == project_id,
+                Conversation.session_id == visitor.session_id,
+            )
             .values(updated_at=func.now())
         )
         if touched.rowcount == 0:
@@ -196,10 +220,11 @@ def chat(
 def get_messages(
     conversation_id: uuid.UUID,
     db: Session = Depends(get_db),
-    project_id: uuid.UUID = Depends(get_current_project_id),
+    visitor: ResolvedSession = Depends(get_chat_session),
 ) -> ConversationMessages:
-    """Return the whole conversation, oldest message first."""
-    if not _conversation_exists(db, project_id, conversation_id):
+    """Return the whole conversation, oldest message first. Only the session that owns it can read it."""
+    project_id = visitor.project_id
+    if not _conversation_exists(db, visitor, conversation_id):
         raise CONVERSATION_NOT_FOUND
 
     rows = db.scalars(

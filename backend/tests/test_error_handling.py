@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.errors import UNEXPECTED_ERROR_ANSWER, CatchAllErrorsMiddleware
 from app.main import app
+from app.sessions import SESSION_ENDED
 
 ALLOWED_ORIGIN = settings.cors_origins[0]
 SECRET = "postgres://chatbot:hunter2@db/prod and customer jane@example.com"
@@ -70,9 +71,10 @@ def test_the_cause_is_logged_for_the_developer(client, crashing_route, caplog):
 
 
 def test_expected_errors_are_not_changed_by_the_catch_all(client):
-    missing = client.get("/api/conversations/00000000-0000-0000-0000-0000000000ff/messages")
-    assert missing.status_code == 404 and missing.json() == {"detail": "Conversation not found"}
-    invalid = client.get("/api/conversations/not-a-uuid/messages")
+    # No session token (Phase 6): the chat endpoints answer their own 401, not the catch-all's 500.
+    ended = client.get("/api/conversations/00000000-0000-0000-0000-0000000000ff/messages")
+    assert ended.status_code == 401 and ended.json() == {"detail": SESSION_ENDED.message}
+    invalid = client.get("/api/projects/not-a-uuid")
     assert invalid.status_code == 422
     assert client.get("/health").json()["status"] == "ok"
 

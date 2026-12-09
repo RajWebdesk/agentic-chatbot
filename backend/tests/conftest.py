@@ -20,3 +20,61 @@ os.environ["TOKEN_ENCRYPTION_KEY"] = ""  # tests make their own throwaway keys
 os.environ["COMMERCE_USE_REAL_STORE"] = "false"  # tests never use a real store connection
 os.environ["KNOWLEDGE_USE_UPLOADED_DOCUMENTS"] = "false"  # tests never depend on documents in your development database
 os.environ["ENVIRONMENT"] = "development"
+os.environ["SESSION_SIGNING_KEY"] = "test-only-signing-key-0123456789abcdef0123456789abcdef"  # a throwaway key, never a real one
+os.environ["SESSION_LIFETIME_DAYS"] = "30"
+
+import pytest  # noqa: E402  (after the environment lines on purpose)
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "no_auto_session: the test sends chat requests WITHOUT the automatic visitor session (it tests sessions itself)",
+    )
+
+
+def _automatic_session_token(client) -> str | None:
+    """A session token for the Default project, made like a browser would get one.
+
+    One visitor per test (cached on the test's database session), so several test clients inside one test are the
+    same browser. Imported inside the function because this file must not import `app` before the settings above.
+    """
+    from app.db import get_db
+    from app.main import app
+    from app.models import DEFAULT_PROJECT_ID
+    from app.sessions import create_session
+
+    override = app.dependency_overrides.get(get_db)
+    if override is None:
+        return None  # a test that talks to the real database must make its own session
+    db = override()
+    if getattr(db, "_visitor_token", None) is None:
+        row, token = create_session(db, DEFAULT_PROJECT_ID, None)
+        db.commit()  # like /api/session does: the chat endpoint rolls back its read-only work mid-request
+        db._visitor_token, db._visitor_session_id = token, row.id
+    client.visitor_session_id = db._visitor_session_id
+    return db._visitor_token
+
+
+@pytest.fixture(autouse=True)
+def _chat_requests_carry_a_visitor_session(request, monkeypatch):
+    """Chat endpoints need a session token (Phase 6). Most chat tests are about something else, so by default every
+    test client behaves like one browser visitor of the Default project: it gets a session on its first chat request
+    and sends the token afterwards. Tests of sessions themselves opt out with @pytest.mark.no_auto_session."""
+    if request.node.get_closest_marker("no_auto_session"):
+        return
+    from fastapi.testclient import TestClient
+
+    original = TestClient.request
+
+    def request_with_session(self, method, url, **kwargs):
+        if str(url).startswith(("/api/chat", "/api/conversations")):
+            headers = dict(kwargs.get("headers") or {})
+            if not any(name.lower() == "x-session-token" for name in headers):
+                token = _automatic_session_token(self)
+                if token:
+                    headers["X-Session-Token"] = token
+            kwargs["headers"] = headers
+        return original(self, method, url, **kwargs)
+
+    monkeypatch.setattr(TestClient, "request", request_with_session)

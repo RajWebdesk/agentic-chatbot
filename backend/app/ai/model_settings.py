@@ -12,9 +12,13 @@ are skipped, and the skip is logged and shown by `scripts/check_ai.py` and the e
 Leaving both unset means "use the provider's own default", which is what the project did until now.
 """
 
+import copy
 import logging
 import re
 from dataclasses import dataclass
+from typing import Any
+
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -71,3 +75,24 @@ def resolve_generation_params(
             " and ".join(skipped),
         )
     return params
+
+
+def with_project_sampling(ai: Any, temperature: float | None, top_p: float | None) -> Any:
+    """The AI service to use for ONE request of a project that has its own sampling settings (Phase 6, task 6.3).
+
+    A project's `temperature` / `top_p` replace the platform's value for that setting; a setting the project leaves
+    empty keeps the platform's. The same "only when the model accepts it" rule applies. The shared service is NEVER
+    changed (other customers' requests run at the same time): a copy is returned. Services without sampling
+    settings (the fakes used in tests and development) are returned as they are.
+    """
+    if temperature is None and top_p is None:
+        return ai
+    if not isinstance(getattr(ai, "generation", None), GenerationParams):
+        return ai
+    wanted_temperature = settings.ai_temperature if temperature is None else temperature
+    wanted_top_p = settings.ai_top_p if top_p is None else top_p
+    updated = copy.copy(ai)
+    updated.generation = resolve_generation_params(
+        settings.ai_provider, getattr(ai, "model", None), wanted_temperature, wanted_top_p
+    )
+    return updated

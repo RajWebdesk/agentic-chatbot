@@ -2,7 +2,29 @@
 
 Important changes to the project, newest first. Format loosely follows "Keep a Changelog".
 
-## [Unreleased] - Phase 3: Central AI Agent and Tool System (in progress)
+## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
+
+### Added (Phase 6, step 3; D-079)
+- `app/project_context.py`: the project context (names, notes, model and knowledge settings, platform) built from the resolved session.
+- The system prompt uses the project's business and assistant name, and appends the owner's fenced notes after all platform rules.
+- Per-project temperature and top_p (`with_project_sampling`, a copy of the AI service) and per-project knowledge limit and cut-off (`min_similarity` on every knowledge base, `knowledge_limit` and `knowledge_min_similarity` in `ToolContext`).
+- Every active project may use all five tools. 28 new tests (1306 backend tests in total).
+
+### Added (Phase 6, step 2; D-078)
+- Migration 0008: `visitor_sessions` and `conversations.session_id`.
+- `POST /api/session`, signed session tokens (`app/sessions.py`), the trusted resolver `get_chat_session`; chat endpoints now need `X-Session-Token`, and conversations are private to their session.
+- `SESSION_SIGNING_KEY` and `SESSION_LIFETIME_DAYS` settings, `scripts/make_session_key.py`.
+- Chat page: starts a session and sends the token (`NEXT_PUBLIC_WIDGET_ID`).
+- Roughly 68 new tests (1278 backend tests in total).
+
+### Added (Phase 6, step 1; D-073 to D-077)
+- `docs/PHASE6_DESIGN.md`: the Phase 6 design (database changes, roles, trusted resolver, tests, build order).
+- Migration 0007: widget id, status and `updated_at` on `projects`; tables `project_settings`, `project_origins` and `project_members`.
+- Project management API (development-only): create, list, read, rename or suspend, settings, allowed websites (`/api/projects`).
+- `app/projects.py`, `app/project_schemas.py`, `require_development` in `app/deps.py`, and `scripts/create_demo_projects.py`.
+- 73 new tests (1210 backend tests in total).
+
+## [Earlier] - Phase 3: Central AI Agent and Tool System
 
 ### Added
 - Common store shapes and a `CommerceAdapter` contract (`backend/app/commerce/`), a mock store with a 13-product rupee catalogue (sizes, colours, out-of-stock variants, a sold-out product, deliberate prompt-injection test text), and a per-project adapter lookup that refuses projects with no store.

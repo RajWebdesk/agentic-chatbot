@@ -85,8 +85,63 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   );
 }
 
+// --- Visitor session (Phase 6, D-073) ---------------------------------------------------------------
+// The page asks the backend for an anonymous session using the project's PUBLIC widget id (the backend also checks
+// that this website is allowed). The signed token it returns is kept in this browser and sent with every chat call.
+// It is not a password and holds no personal data; the backend decides which project it belongs to.
+const WIDGET_ID = process.env.NEXT_PUBLIC_WIDGET_ID ?? "";
+const SESSION_STORAGE_KEY = "chat.sessionToken";
+
+function clearSession(): void {
+  window.localStorage.removeItem(SESSION_STORAGE_KEY);
+}
+
+// Several calls can need a session at the same moment (the page loads history while the first message is sent):
+// they share ONE request instead of each creating a session.
+let sessionRequest: Promise<string> | null = null;
+
+async function createSession(): Promise<string> {
+  const created = await request<{ session_token: string }>("/api/session", {
+    method: "POST",
+    headers: { "X-Widget-Id": WIDGET_ID },
+  });
+  window.localStorage.setItem(SESSION_STORAGE_KEY, created.session_token);
+  return created.session_token;
+}
+
+async function ensureSession(): Promise<string> {
+  const saved = window.localStorage.getItem(SESSION_STORAGE_KEY);
+  if (saved) {
+    return saved;
+  }
+  if (!WIDGET_ID) {
+    throw new ChatApiError("The chat is not set up yet. Please try again later.", null);
+  }
+  sessionRequest ??= createSession().finally(() => {
+    sessionRequest = null;
+  });
+  return sessionRequest;
+}
+
+// Runs a chat call with the session token. If the backend says the session has ended (401), a new session is started
+// and the call is tried once more.
+async function withSession<T>(path: string, init: RequestInit & { headers?: Record<string, string> }): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const token = await ensureSession();
+    try {
+      return await request<T>(path, { ...init, headers: { ...init.headers, "X-Session-Token": token } });
+    } catch (error) {
+      if (error instanceof ChatApiError && error.status === 401 && attempt === 0) {
+        clearSession();
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
 export function sendMessage(message: string, conversationId: string | null): Promise<SendResult> {
-  return request<SendResult>("/api/chat", {
+  return withSession<SendResult>("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -97,8 +152,9 @@ export function sendMessage(message: string, conversationId: string | null): Pro
 }
 
 export async function getHistory(conversationId: string): Promise<ChatMessage[]> {
-  const data = await request<{ messages: ChatMessage[] }>(
+  const data = await withSession<{ messages: ChatMessage[] }>(
     `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
+    {},
   );
   return data.messages;
 }

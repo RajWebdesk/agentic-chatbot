@@ -43,8 +43,15 @@ is the caller" part does not exist until Phase 6 and 7 (see sections 4 and 11).
 - **Today there is none.** There are no users, roles or sessions. Anyone who can reach the API can chat.
 - The knowledge endpoints (`/api/knowledge/documents`: upload, list, delete) answer **403 outside
   `ENVIRONMENT=development`**, because anyone reaching them could change the knowledge base.
-- A conversation is protected only by its random id; there is no session or customer bound to it, so whoever holds
-  the id can read it within the project (task 6.13, decision D-063).
+- **Visitor sessions (since 2026-12-07, D-073, D-078):** the chat endpoints need a signed session token
+  (`X-Session-Token`). A session is created by `POST /api/session` only for a known public widget id AND a website
+  (`Origin`) on that project's allowed list. The project comes from the session row, never from the request. A
+  conversation belongs to one session of one project (a composite foreign key enforces the project), so another visitor
+  who learns a conversation id still gets 404. Sessions end after `SESSION_LIFETIME_DAYS` (30) without use and can be
+  ended early in the database; a suspended project answers 403. `SESSION_SIGNING_KEY` (at least 32 characters, in
+  `backend/.env`) signs the tokens; without it the endpoints answer 503 (fail closed). The origin check protects
+  browsers only: a non-browser client can send any `Origin`, so sessions are not an anti-abuse measure (rate limits
+  come with the widget phase). Conversations made before sessions existed have no session and cannot be reached.
 - Planned: dashboard login (D-007), memberships and roles (Owner, Admin, Support), authorized project switching,
   widget public id plus origin and session validation (Phases 6 to 8).
 
@@ -92,7 +99,7 @@ true. It is a safety net, not a guarantee.
 
 | Endpoint | Protection |
 |---|---|
-| `POST /api/chat`, `GET /api/conversations/{id}/messages` | project-scoped; no login; no rate limit; conversation id is the only key |
+| `POST /api/chat`, `GET /api/conversations/{id}/messages` | needs a valid session token; project and session come from the token; conversation private to its session; no rate limit |
 | `/api/knowledge/documents` (POST, GET, DELETE) | development only (403 otherwise); project-scoped |
 | `/health`, `/health/db` | no secrets in the answer |
 | CORS | only the configured frontend origin (`http://localhost:3000`), methods GET, POST, DELETE, header Content-Type |
@@ -117,7 +124,7 @@ result in the database; both can contain customer words and product data.
 | Gap | Plan |
 |---|---|
 | No authentication, roles or project membership | Phases 6 and 7 |
-| No session or customer identity; conversation id alone grants access | task 6.13 |
+| Sessions are anonymous: no link to a store customer account, so no order data (Phase 9); no rate limits | Phase 9, tasks 8.11, 10.8 |
 | No rate limits or abuse protection of our own | widget phase and production (tasks 8.11, 10.8) |
 | No Row-Level Security | task 6.14 |
 | No end-to-end two-project isolation demo | task 6.15 |

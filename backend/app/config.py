@@ -73,6 +73,13 @@ class Settings(BaseSettings):
     # entered again), so keep a backup of backend/.env somewhere private.
     token_encryption_key: SecretStr | None = None
 
+    # Key that signs visitor session tokens (Phase 6, D-073): at least 32 characters, secret, never committed.
+    # Create one with: uv run python -m scripts.make_session_key --write
+    # Changing it signs every visitor out (they simply get a new session); it does NOT lose any data.
+    session_signing_key: SecretStr | None = None
+    # A visitor session ends after this many days WITHOUT use (each use pushes the end date forward).
+    session_lifetime_days: int = Field(default=30, ge=1, le=365)
+
     # Chat limits. They cap cost and abuse: a long message or a huge history means a
     # bigger (more expensive) AI request.
     max_message_chars: int = 2000  # NOTE: also used when the request schema is defined
@@ -143,6 +150,7 @@ class Settings(BaseSettings):
         "gemini_model",
         "ai_reasoning_effort",
         "token_encryption_key",
+        "session_signing_key",
         "knowledge_embedding_model",
         "ai_temperature",
         "ai_top_p",

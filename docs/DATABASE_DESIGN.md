@@ -76,6 +76,8 @@ the composite foreign keys, project filters in every query (including the knowle
 | 0004 | `store_connections` |
 | 0005 | `knowledge_documents` and `knowledge_chunks` |
 | 0006 | `usage_records` (applied 2026-12-03 with the owner's approval) |
+| 0007 | `projects` + `public_widget_id`, `status`, `updated_at`; new `project_settings`, `project_origins` (origin unique across all projects), `project_members` (applied 2026-12-07 with the owner's approval; design in `PHASE6_DESIGN.md`) |
+| 0008 | new `visitor_sessions`; `conversations.session_id` (nullable) with composite foreign key (session_id, project_id) (applied 2026-12-07 with the owner's approval) |
 
 Apply with `docker compose run --rm backend python -m alembic upgrade head`. A new migration is always shown to the
 owner before it is applied (working agreement).

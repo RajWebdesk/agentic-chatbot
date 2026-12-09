@@ -60,7 +60,7 @@ def chat(db, shop, monkeypatch):
         monkeypatch.setattr(
             ToolContext,
             "for_project",
-            classmethod(lambda cls, pid: ToolContext(project_id=pid, allowed_tools=ALL_TOOL_NAMES, commerce_resolver=resolve)),
+            classmethod(lambda cls, pid, **options: ToolContext(project_id=pid, allowed_tools=ALL_TOOL_NAMES, commerce_resolver=resolve)),
         )
         ai = ScriptedAIService(steps)
         app.dependency_overrides[get_db] = lambda: db

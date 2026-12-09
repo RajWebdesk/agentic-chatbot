@@ -32,7 +32,8 @@ class MockKnowledgeBase:
     def __init__(self, documents: list[KnowledgeDocument]) -> None:
         self._documents = list(documents)
 
-    def search(self, question: str, limit: int = 3) -> list[KnowledgeSnippet]:
+    def search(self, question: str, limit: int = 3, min_similarity: float | None = None) -> list[KnowledgeSnippet]:
+        # `min_similarity` is accepted for the shared contract; word matching has no similarity score.
         wanted = _words(question)
         scored = []
         for document in self._documents:
