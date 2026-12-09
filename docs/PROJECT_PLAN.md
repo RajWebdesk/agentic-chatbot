@@ -135,13 +135,13 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 - [x] 6.6 Assemble project context on the backend (done 2026-12-07, D-079: `app/project_context.py`, built from the resolved session; project id, session, names, notes, model and knowledge settings, platform)
 - [x] 6.7 Scope all commerce tools to the resolved project (done 2026-12-07: tools take the project only from the backend `ToolContext`; tested that a project without a store never reaches another project's store; full cross-project demo is 6.15)
 - [x] 6.8 Scope knowledge-base retrieval to the resolved project (done 2026-12-07: retrieval filters by the resolved project, with that project's own limit and cut-off; tested; full cross-project demo is 6.15)
-- [ ] 6.9 Implement project membership (PARTLY done 2026-12-07: the `project_members` table and its rules; no checks or API yet)
-- [ ] 6.10 Implement roles and access control
-- [ ] 6.11 Add tenant-isolation and authorization tests
+- [x] 6.9 Implement project membership (done 2026-12-09, D-080: the `project_members` table, member endpoints, last-owner and admin-cannot-touch-owner rules, operator script)
+- [x] 6.10 Implement roles and access control (done 2026-12-09, D-080: owner/admin/staff table, 404 for non-members and 403 for missing permission on every project endpoint; tested with fake users, real login is Phase 7)
+- [x] 6.11 Add tenant-isolation and authorization tests (done 2026-12-09: `test_access_roles.py`, `test_tenant_isolation.py`, `test_visitor_sessions.py`, `test_project_in_use.py`; 1334 backend tests)
 - [x] 6.12 (V2) Identify the platform connected to each project, and the correct store and credentials, for every request (done 2026-12-07, D-079: the context carries the platform of the project's own ACTIVE connection; the store adapter and credentials are loaded by project id only)
 - [ ] 6.13 (V2) (PARTLY done 2026-12-07, D-073 and D-078: anonymous sessions, conversations bound to project AND session; linking to a store customer account is Phase 9) Define and implement customer identity: anonymous customer sessions and authenticated customer identity where available; tie conversations to the project AND the customer/session (open question D-063)
-- [ ] 6.14 (V2) Evaluate PostgreSQL Row-Level Security and record the decision (D-011)
-- [ ] 6.15 (V2) Extend the isolation tests to sessions, caches, conversations and tools, and add an end-to-end demo of two projects through the central agent (V2 names this as the MVP proof)
+- [x] 6.14 (V2) Evaluate PostgreSQL Row-Level Security and record the decision (D-011) (done 2026-12-09: spike in `PHASE6_DESIGN.md` section 8; D-081 adopts RLS in Phase 10)
+- [ ] 6.15 (PARTLY done 2026-12-09: isolation tests extended to the database shape, chat records, store connections and caches; the live two-store demo waits for the owner's second dev store) (V2) Extend the isolation tests to sessions, caches, conversations and tools, and add an end-to-end demo of two projects through the central agent (V2 names this as the MVP proof)
 - [x] 6.16 (V2) Write `SECURITY.md` and `DATABASE_DESIGN.md` (done 2026-12-03; `docs/SECURITY.md` and `docs/DATABASE_DESIGN.md`)
 
 **Deliverables:** Project management, trusted project resolver, project context, scoped integrations/tools/RAG, memberships, roles, isolation tests.
@@ -225,7 +225,7 @@ Part C - Sensitive actions and safeguards
 
 - [ ] 10.1 Deploy frontend
 - [ ] 10.2 Deploy backend
-- [ ] 10.3 Provision and configure production database
+- [ ] 10.3 Provision and configure production database (includes the Row-Level Security rollout, D-081: second non-superuser app role, a policy on every project table, project set per transaction, tests under that role)
 - [ ] 10.4 Configure secrets securely
 - [ ] 10.5 Configure domain and HTTPS
 - [ ] 10.6 Set up monitoring and health checks

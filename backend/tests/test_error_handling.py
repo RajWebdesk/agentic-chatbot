@@ -6,6 +6,7 @@ so the browser hid it and the page said "could not reach the server".
 
 import asyncio
 import logging
+import uuid
 from collections.abc import Iterator
 
 import pytest
@@ -74,7 +75,7 @@ def test_expected_errors_are_not_changed_by_the_catch_all(client):
     # No session token (Phase 6): the chat endpoints answer their own 401, not the catch-all's 500.
     ended = client.get("/api/conversations/00000000-0000-0000-0000-0000000000ff/messages")
     assert ended.status_code == 401 and ended.json() == {"detail": SESSION_ENDED.message}
-    invalid = client.get("/api/projects/not-a-uuid")
+    invalid = client.get("/api/projects/not-a-uuid", headers={"X-Dev-User-Id": str(uuid.uuid4())})
     assert invalid.status_code == 422
     assert client.get("/health").json()["status"] == "ok"
 

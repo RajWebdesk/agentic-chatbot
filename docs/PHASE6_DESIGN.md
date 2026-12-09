@@ -1,6 +1,6 @@
 # Phase 6 Design - Multi-Project and Tenant Isolation
 
-Status: **Agreed 2026-12-07. Steps 1 to 3 are built (D-077, D-078, D-079); the rest is not.** Differences between this draft and what was built in step 2: the session token carries NO expiry (the database row decides, and can end a session early); sessions are created by a separate `POST /api/session` (the chat endpoints never create sessions); the browser's `Origin` header is required, and the dev page's origin is stored in `project_origins`. Decisions behind it: D-073
+Status: **Agreed 2026-12-07. Steps 1 to 4 are built (D-077, D-078, D-079, D-080); the rest is not.** Differences between this draft and what was built in step 2: the session token carries NO expiry (the database row decides, and can end a session early); sessions are created by a separate `POST /api/session` (the chat endpoints never create sessions); the browser's `Origin` header is required, and the dev page's origin is stored in `project_origins`. Decisions behind it: D-073
 (visitor sessions), D-074 (Row-Level Security spike), D-075 (development-only project APIs), D-076 (memberships and
 roles tested with fake users). Related plan tasks: 6.1 to 6.15.
 
@@ -100,6 +100,35 @@ platform comes in Phase 9.)
 A scratch database, RLS on `conversations` only, the project set on each connection. Report: connection handling,
 effects on Alembic and the tests, speed, and failure modes. Nothing enters the repository unless the owner adopts it.
 Best done AFTER migrations 0007 and 0008, so the spike tests the final table shapes.
+
+### Spike result (run 2026-12-09; scratch database and role already dropped; nothing added to the repository or the real database)
+
+Setup: schema copy in a scratch database, 20 projects, 40,000 conversations, a non-superuser role, `FORCE ROW LEVEL SECURITY`
+and one policy on `conversations` (`project_id = current_setting('app.project_id')`, same for inserts and updates).
+
+| Check | Result |
+|---|---|
+| Role without the setting | sees 0 rows (fails closed) |
+| Setting = project P1 | sees only P1's 2,000 rows, even for a query with no `WHERE` |
+| Insert or update that puts a row into another project | refused by the database |
+| Today's database user (`chatbot`) | is a **superuser: RLS does nothing for it** (it bypasses every policy) |
+| `messages` (no policy) | **still leaks**: P2's messages were readable while set to P1. Every project table would need its own policy |
+| Session-level setting on a pooled connection | **survives into the next request** (next request saw P1's rows). Only a transaction-local setting (`set_config(..., true)`) is cleared at commit |
+| Reading the setting without "missing is ok" | raises `invalid input syntax for type uuid: ""` once it has been reset: a crash, not a leak |
+| Speed | same index plan; execution 0.25 ms without RLS, 0.60 ms with (a one-time filter is added); negligible at this size |
+
+What adopting it would cost: (1) a second database role for the app (no superuser, no bypass) while Alembic keeps the owner
+role, so two connection settings; (2) every request sets the project inside its transaction (`set_config(...,true)`), in
+`get_db` and every script; (3) a policy on each of about 9 project tables, added by migrations; (4) tests currently use
+the superuser, so they would need the same second role to prove anything; (5) the customer chat path knows its project from
+the session, but the management endpoints serve people with several projects, so they need the project set per request too.
+What it buys: a second lock if a future backend query forgets its project filter. What it does NOT cover: a bug that sets
+the wrong project, and anything run as the owner role. Today the composite foreign keys, per-project filters and isolation
+tests already stop cross-project reads and writes; RLS would be a safety net on top.
+
+Recommendation: **adopt later, not now**: finish step 6 (the isolation tests and the two-project demo) first, and move to RLS
+in Phase 10 together with the production database setup, where a second database role is needed anyway. The owner decides
+(this gets its own D-number).
 
 ## 9. Proposed build order (each step ends with tests and the owner's review)
 

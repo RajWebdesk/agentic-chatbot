@@ -28,15 +28,18 @@ login and no widget yet, so it is a development system. Several protections belo
 
 | Layer | How |
 |---|---|
-| Project resolution | `get_current_project_id()` in `app/deps.py`. **Temporary: it always returns the Default project** (until Phase 6). It never reads the project from the request body or the AI |
+| Project resolution | customer requests: `get_chat_session()` in `app/deps.py` takes the project from the signed session token checked against the database (D-073, D-078); never from the request body, query string or AI. Management requests: the project in the URL, but only after the caller's role in it is checked (D-080). `get_current_project_id()` (always Default) remains only for the development-only knowledge endpoints |
 | Database | `project_id` on every project-owned table plus composite foreign keys, see `DATABASE_DESIGN.md` section 4 |
 | Queries | every query filters by the resolved project; the knowledge search filters inside the SQL |
 | Tools | the AI cannot send a project field (schemas refuse unknown fields); the trusted `ToolContext` carries the project |
 | Store | the adapter is chosen per project; one shop can feed only one project |
-| Tests | cross-project tests for knowledge (API, search, delete, duplicates), conversations, store connections and tools |
+| Settings and prompts | each project's names, notes, model and knowledge settings come from its own rows (D-079); the notes are fenced after the platform rules |
+| Caches | the application keeps no process-wide caches (a test fails if one is added) |
+| Tests | cross-project tests for knowledge, conversations and sessions, tools, store connections (a token sealed for one project cannot be opened as another), roles, the database shape (every project table has a non-null `project_id` with a foreign key) and every record a chat leaves behind (`test_tenant_isolation.py`) |
 
-**Gaps:** no Row-Level Security (task 6.14); no end-to-end two-project demo through the chat (task 6.15); the "who
-is the caller" part does not exist until Phase 6 and 7 (see sections 4 and 11).
+**Gaps:** no Row-Level Security (adopted for Phase 10, D-081); the live two-store demo through the chat is not done yet
+(task 6.15, waiting for a second dev store); the "who is the caller" part is a development header until Phase 7 (see
+sections 4 and 11).
 
 ## 4. Authentication and authorization
 
@@ -52,8 +55,13 @@ is the caller" part does not exist until Phase 6 and 7 (see sections 4 and 11).
   `backend/.env`) signs the tokens; without it the endpoints answer 503 (fail closed). The origin check protects
   browsers only: a non-browser client can send any `Origin`, so sessions are not an anti-abuse measure (rate limits
   come with the widget phase). Conversations made before sessions existed have no session and cannot be reached.
-- Planned: dashboard login (D-007), memberships and roles (Owner, Admin, Support), authorized project switching,
-  widget public id plus origin and session validation (Phases 6 to 8).
+- **Roles (since 2026-12-09, D-076, D-080):** every project management endpoint checks the caller's role in that project
+  first (owner, admin, staff; one table in `app/access.py`). A person who is not a member gets the same 404 as for a project
+  that does not exist; a member without the permission gets 403. An admin cannot add, promote, change or remove an owner;
+  a project always keeps one owner. The caller is named by the development-only `X-Dev-User-Id` header, which is NOT
+  security (anyone can claim to be anyone), so these endpoints still answer 403 outside development until login exists.
+- Planned: dashboard login (D-007; replaces only the `X-Dev-User-Id` stand-in), authorized project switching,
+  widget public id plus origin and session validation in the widget (Phases 7 and 8).
 
 ## 5. Secrets and credentials
 
@@ -123,10 +131,10 @@ result in the database; both can contain customer words and product data.
 
 | Gap | Plan |
 |---|---|
-| No authentication, roles or project membership | Phases 6 and 7 |
+| No real login: roles are built and tested, but the caller is a development-only header | Phase 7 |
 | Sessions are anonymous: no link to a store customer account, so no order data (Phase 9); no rate limits | Phase 9, tasks 8.11, 10.8 |
 | No rate limits or abuse protection of our own | widget phase and production (tasks 8.11, 10.8) |
-| No Row-Level Security | task 6.14 |
+| No Row-Level Security (spiked; decided in D-081) | Phase 10, task 10.3 |
 | No end-to-end two-project isolation demo | task 6.15 |
 | Message text may contain personal data; no redaction and no retention or deletion policy | before real customers (Phase 10) |
 | Secrets are in a local `.env`, not a secret manager | Phase 10 (task 10.4) |

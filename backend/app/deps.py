@@ -39,6 +39,21 @@ def get_project_context(
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
 
 
+def get_dev_user_id(x_dev_user_id: str | None = Header(default=None)) -> uuid.UUID:
+    """TEMPORARY stand-in for login (Phase 7): who is calling a management endpoint.
+
+    The caller names itself in the `X-Dev-User-Id` header (a UUID). This is NOT security: anyone who can reach the API can
+    claim to be anyone, which is why every management endpoint also refuses to run outside development (D-075). It exists
+    so the role checks (`app/access.py`) can be built and tested now; real login replaces ONLY this function.
+    """
+    if not x_dev_user_id:
+        raise HTTPException(status_code=401, detail="Say who you are with the X-Dev-User-Id header (development only).")
+    try:
+        return uuid.UUID(x_dev_user_id)
+    except ValueError:
+        raise HTTPException(status_code=401, detail="X-Dev-User-Id must be a UUID.") from None
+
+
 def require_development() -> None:
     """TEMPORARY guard: there is no login yet (Phase 7), so project management exists only in development.
 

@@ -36,6 +36,7 @@ from app.projects import (
 from scripts.create_demo_projects import DEMO_PROJECTS, create_demo_projects, main as demo_main
 
 URL = "/api/projects"
+ME = uuid.UUID("00000000-0000-4000-8000-0000000000aa")
 
 
 @pytest.fixture
@@ -55,7 +56,8 @@ def db() -> Iterator[Session]:
 def client(db):
     app.dependency_overrides[get_db] = lambda: db
     try:
-        yield TestClient(app)
+        # Everything here is done by one development user, who becomes the owner of each project they create.
+        yield TestClient(app, headers={"X-Dev-User-Id": str(ME)})
     finally:
         app.dependency_overrides.clear()
 
@@ -299,16 +301,18 @@ def test_create_then_read_a_project(client):
     assert read.status_code == 200 and read.json()["id"] == created["id"]
 
 
-def test_the_list_includes_the_default_project_and_new_ones(client):
+def test_the_list_holds_only_my_projects(client):
     made = make(client, "Listed")
-    listed = client.get(URL).json()["projects"]
-    ids = {p["id"] for p in listed}
-    assert {made["id"], str(DEFAULT_PROJECT_ID)} <= ids
+    ids = {p["id"] for p in client.get(URL).json()["projects"]}
+    assert ids == {made["id"]}  # the Default project is not mine
 
 
 def test_the_list_never_includes_settings_or_origins(client):
     make(client, "Listed")
-    assert all(set(p) == {"id", "name", "public_widget_id", "status", "created_at", "updated_at"} for p in client.get(URL).json()["projects"])
+    assert all(
+        set(p) == {"id", "name", "public_widget_id", "status", "created_at", "updated_at", "my_role"}
+        for p in client.get(URL).json()["projects"]
+    )
 
 
 @pytest.mark.parametrize(

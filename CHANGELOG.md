@@ -4,6 +4,17 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
+### Added (Phase 6, steps 5 and 6)
+- Row-Level Security spiked in a scratch database (dropped afterwards; nothing in the repository); decision D-081: adopt in Phase 10.
+- `tests/test_tenant_isolation.py`: database shape, chat records, store connections and tokens, no shared caches (9 tests; 1334 in total).
+- Still to do: the live two-project demo (needs the owner's second Shopify dev store).
+
+### Added (Phase 6, step 4; D-080)
+- `app/access.py`: the permission table (owner, admin, staff) and `authorize()`; a non-member gets 404, a member without the permission gets 403.
+- `app/members.py`: add, change and remove members; an admin cannot touch owners; the last owner cannot be removed or demoted.
+- Project endpoints now check the caller's role on every call; development-only `X-Dev-User-Id` header stands in for login (Phase 7). New: member endpoints and `POST /api/projects/{id}/widget-id/rotate` (owner). The creator becomes owner; the list shows only the caller's projects with `my_role`.
+- `scripts/manage_members.py` (give a development user a role) and `--owner` on `create_demo_projects`. No migration. 19 new tests (1325 backend tests in total).
+
 ### Added (Phase 6, step 3; D-079)
 - `app/project_context.py`: the project context (names, notes, model and knowledge settings, platform) built from the resolved session.
 - The system prompt uses the project's business and assistant name, and appends the owner's fenced notes after all platform rules.

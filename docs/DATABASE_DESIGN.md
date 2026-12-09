@@ -55,7 +55,7 @@ cannot silently attach data to another project:
 | The same file cannot be uploaded twice into one project | unique `knowledge_documents (project_id, content_sha256)` (two projects may each upload it) |
 | Only valid values | CHECK constraints on `status`, `kind`, `role`, `platform`, sizes, counts, and the Shopify domain pattern `^[a-z0-9][a-z0-9-]*\.myshopify\.com$` |
 
-**Not in place yet:** PostgreSQL Row-Level Security (decision D-011 and plan task 6.14). Today isolation rests on
+**Not in place yet:** PostgreSQL Row-Level Security (spiked 2026-12-09; adopted for Phase 10 by D-081, plan task 10.3). Today isolation rests on
 the composite foreign keys, project filters in every query (including the knowledge search SQL) and tests.
 
 ## 5. Vector search (pgvector)

@@ -109,7 +109,42 @@ class ProjectOut(BaseModel):
 class ProjectDetail(ProjectOut):
     settings: SettingsOut
     origins: list[OriginOut]
+    my_role: str  # the caller's role in this project
+
+
+class ProjectListItem(ProjectOut):
+    my_role: str
 
 
 class ProjectList(BaseModel):
-    projects: list[ProjectOut]
+    """Only the projects the caller is a member of."""
+
+    projects: list[ProjectListItem]
+
+
+Role = Literal["owner", "admin", "staff"]
+
+
+class MemberCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: uuid.UUID
+    role: Role
+
+
+class MemberUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role
+
+
+class MemberOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    user_id: uuid.UUID
+    role: str
+    created_at: datetime
+
+
+class MemberList(BaseModel):
+    members: list[MemberOut]

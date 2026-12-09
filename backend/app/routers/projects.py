@@ -1,16 +1,23 @@
-"""Project management endpoints (Phase 6, tasks 6.2 and 6.3).
+"""Project management endpoints (Phase 6, tasks 6.2, 6.3, 6.9 and 6.10).
 
-TEMPORARY (decision D-075): there is no login until Phase 7 and no role checks until Phase 6 step 4, so these
-endpoints exist ONLY in development; anywhere else they answer 403. They are management endpoints, not the
-customer chat path: the customer path never takes a project from the request (see `app/deps.py`).
+TEMPORARY (decision D-075): there is no login until Phase 7, so these endpoints exist ONLY in development; anywhere else
+they answer 403. The caller names itself with the development-only `X-Dev-User-Id` header (`app/deps.py`); real login will
+replace just that. Every endpoint checks the caller's ROLE in the project first (`app/access.py`, decision D-076): a person
+who is not a member gets "not found", a member without the permission gets "forbidden". They are management endpoints, not
+the customer chat path: the customer path never takes a project from the request (see `app/deps.py`).
 
-    POST   /api/projects                           create a project (name, optional settings)
-    GET    /api/projects                           list projects
-    GET    /api/projects/{id}                      one project with its settings and allowed websites
-    PATCH  /api/projects/{id}                      rename, or suspend / re-activate
-    PATCH  /api/projects/{id}/settings             change only the settings that are sent (null = platform default)
-    POST   /api/projects/{id}/origins              allow a website
-    DELETE /api/projects/{id}/origins/{origin_id}  remove an allowed website
+    POST   /api/projects                             create a project; the caller becomes its owner
+    GET    /api/projects                             the projects the caller is a member of, with their role
+    GET    /api/projects/{id}                        one project with settings, allowed websites and the caller's role (any member)
+    PATCH  /api/projects/{id}                        rename (owner or admin); suspend or re-activate (owner)
+    PATCH  /api/projects/{id}/settings               change settings (owner or admin; null = platform default)
+    POST   /api/projects/{id}/widget-id/rotate       give the project a new public widget id (owner)
+    POST   /api/projects/{id}/origins                allow a website (owner or admin)
+    DELETE /api/projects/{id}/origins/{origin_id}    remove an allowed website (owner or admin)
+    GET    /api/projects/{id}/members                the team (any member)
+    POST   /api/projects/{id}/members                add a member (owner or admin; only an owner may add an owner)
+    PATCH  /api/projects/{id}/members/{user_id}      change a role (same rules; the last owner cannot be demoted)
+    DELETE /api/projects/{id}/members/{user_id}      remove a member (same rules; the last owner cannot be removed)
 """
 
 import uuid
@@ -18,14 +25,22 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
+from app.access import AccessError, Permission, authorize, forbidden, role_allows
 from app.db import get_db
-from app.deps import require_development
+from app.deps import get_dev_user_id, require_development
+from app.members import MemberError, add_member, change_role, grant_role, list_members, remove_member
+from app.models import Project
 from app.project_schemas import (
+    MemberCreate,
+    MemberList,
+    MemberOut,
+    MemberUpdate,
     OriginCreate,
     OriginOut,
     ProjectCreate,
     ProjectDetail,
     ProjectList,
+    ProjectListItem,
     ProjectOut,
     ProjectUpdate,
     SettingsIn,
@@ -35,18 +50,16 @@ from app.projects import (
     ProjectError,
     add_origin,
     create_project,
-    get_project,
     get_settings,
     list_origins,
-    list_projects,
+    projects_of_user,
     remove_origin,
+    rotate_widget_id,
     update_project,
     update_settings,
 )
 
 router = APIRouter(prefix="/api/projects", dependencies=[Depends(require_development)])
-
-PROJECT_NOT_FOUND = HTTPException(status_code=404, detail="Project not found")
 
 _STATUS_FOR_CODE = {"origin_taken": 409}
 
@@ -55,67 +68,100 @@ def _problem(error: ProjectError) -> HTTPException:
     return HTTPException(status_code=_STATUS_FOR_CODE.get(error.code, 422), detail=error.message)
 
 
-def _detail(db: Session, project) -> ProjectDetail:
+def _denied(error: AccessError | MemberError) -> HTTPException:
+    return HTTPException(status_code=error.status, detail=error.message)
+
+
+def _detail(db: Session, project: Project, role: str) -> ProjectDetail:
     return ProjectDetail(
         **ProjectOut.model_validate(project).model_dump(),
         settings=SettingsOut.model_validate(get_settings(db, project.id)),
         origins=[OriginOut.model_validate(o) for o in list_origins(db, project.id)],
+        my_role=role,
     )
 
 
-def _existing(db: Session, project_id: uuid.UUID):
-    project = get_project(db, project_id)
-    if project is None:
-        raise PROJECT_NOT_FOUND
-    return project
+def _allowed(db: Session, project_id: uuid.UUID, user_id: uuid.UUID, permission: Permission) -> tuple[Project, str]:
+    """The project and the caller's role, if the caller may do `permission` here. Raises 404 or 403 otherwise."""
+    try:
+        role = authorize(db, project_id, user_id, permission)
+    except AccessError as exc:
+        raise _denied(exc) from exc
+    project = db.get(Project, project_id)
+    if project is None:  # a member of a project that no longer exists: same answer as "not a member"
+        raise HTTPException(status_code=404, detail="Project not found")
+    return project, role
 
 
 @router.post("", response_model=ProjectDetail, status_code=201)
-def create(body: ProjectCreate, db: Session = Depends(get_db)) -> ProjectDetail:
+def create(body: ProjectCreate, db: Session = Depends(get_db), user_id: uuid.UUID = Depends(get_dev_user_id)) -> ProjectDetail:
     values = body.settings.model_dump(exclude_unset=True) if body.settings else {}
     try:
         project = create_project(db, body.name, **values)
     except ProjectError as exc:
         raise _problem(exc) from exc
+    grant_role(db, project.id, user_id, "owner")  # whoever creates a project owns it
     db.commit()
-    return _detail(db, project)
+    return _detail(db, project, "owner")
 
 
 @router.get("", response_model=ProjectList)
-def list_all(db: Session = Depends(get_db)) -> ProjectList:
-    return ProjectList(projects=[ProjectOut.model_validate(p) for p in list_projects(db)])
+def list_mine(db: Session = Depends(get_db), user_id: uuid.UUID = Depends(get_dev_user_id)) -> ProjectList:
+    return ProjectList(
+        projects=[ProjectListItem(**ProjectOut.model_validate(p).model_dump(), my_role=role) for p, role in projects_of_user(db, user_id)]
+    )
 
 
 @router.get("/{project_id}", response_model=ProjectDetail)
-def read(project_id: uuid.UUID, db: Session = Depends(get_db)) -> ProjectDetail:
-    return _detail(db, _existing(db, project_id))
+def read(project_id: uuid.UUID, db: Session = Depends(get_db), user_id: uuid.UUID = Depends(get_dev_user_id)) -> ProjectDetail:
+    project, role = _allowed(db, project_id, user_id, Permission.VIEW_PROJECT)
+    return _detail(db, project, role)
 
 
 @router.patch("/{project_id}", response_model=ProjectDetail)
-def update(project_id: uuid.UUID, body: ProjectUpdate, db: Session = Depends(get_db)) -> ProjectDetail:
-    project = _existing(db, project_id)
+def update(
+    project_id: uuid.UUID, body: ProjectUpdate, db: Session = Depends(get_db), user_id: uuid.UUID = Depends(get_dev_user_id)
+) -> ProjectDetail:
+    project, role = _allowed(db, project_id, user_id, Permission.VIEW_PROJECT)
+    # Each field has its own permission; nothing is changed unless EVERY field sent is allowed.
+    if body.name is not None and not role_allows(role, Permission.EDIT_SETTINGS):
+        raise _denied(forbidden())
+    if body.status is not None and not role_allows(role, Permission.MANAGE_PROJECT):
+        raise _denied(forbidden())
     try:
         update_project(db, project, name=body.name, status=body.status)
     except ProjectError as exc:
         raise _problem(exc) from exc
     db.commit()
-    return _detail(db, project)
+    return _detail(db, project, role)
 
 
 @router.patch("/{project_id}/settings", response_model=ProjectDetail)
-def change_settings(project_id: uuid.UUID, body: SettingsIn, db: Session = Depends(get_db)) -> ProjectDetail:
-    project = _existing(db, project_id)
+def change_settings(
+    project_id: uuid.UUID, body: SettingsIn, db: Session = Depends(get_db), user_id: uuid.UUID = Depends(get_dev_user_id)
+) -> ProjectDetail:
+    project, role = _allowed(db, project_id, user_id, Permission.EDIT_SETTINGS)
     try:
         update_settings(db, project.id, body.model_dump(exclude_unset=True))
     except ProjectError as exc:
         raise _problem(exc) from exc
     db.commit()
-    return _detail(db, project)
+    return _detail(db, project, role)
+
+
+@router.post("/{project_id}/widget-id/rotate", response_model=ProjectDetail)
+def rotate(project_id: uuid.UUID, db: Session = Depends(get_db), user_id: uuid.UUID = Depends(get_dev_user_id)) -> ProjectDetail:
+    project, role = _allowed(db, project_id, user_id, Permission.MANAGE_PROJECT)
+    rotate_widget_id(db, project)
+    db.commit()
+    return _detail(db, project, role)
 
 
 @router.post("/{project_id}/origins", response_model=OriginOut, status_code=201)
-def allow_origin(project_id: uuid.UUID, body: OriginCreate, db: Session = Depends(get_db)) -> OriginOut:
-    project = _existing(db, project_id)
+def allow_origin(
+    project_id: uuid.UUID, body: OriginCreate, db: Session = Depends(get_db), user_id: uuid.UUID = Depends(get_dev_user_id)
+) -> OriginOut:
+    project, _ = _allowed(db, project_id, user_id, Permission.EDIT_SETTINGS)
     try:
         row = add_origin(db, project.id, body.origin)
     except ProjectError as exc:
@@ -126,9 +172,63 @@ def allow_origin(project_id: uuid.UUID, body: OriginCreate, db: Session = Depend
 
 
 @router.delete("/{project_id}/origins/{origin_id}", status_code=204)
-def forget_origin(project_id: uuid.UUID, origin_id: int, db: Session = Depends(get_db)) -> Response:
-    project = _existing(db, project_id)
+def forget_origin(
+    project_id: uuid.UUID, origin_id: int, db: Session = Depends(get_db), user_id: uuid.UUID = Depends(get_dev_user_id)
+) -> Response:
+    project, _ = _allowed(db, project_id, user_id, Permission.EDIT_SETTINGS)
     if not remove_origin(db, project.id, origin_id):
         raise HTTPException(status_code=404, detail="Origin not found")
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/{project_id}/members", response_model=MemberList)
+def members(project_id: uuid.UUID, db: Session = Depends(get_db), user_id: uuid.UUID = Depends(get_dev_user_id)) -> MemberList:
+    project, _ = _allowed(db, project_id, user_id, Permission.VIEW_PROJECT)
+    return MemberList(members=[MemberOut.model_validate(m) for m in list_members(db, project.id)])
+
+
+@router.post("/{project_id}/members", response_model=MemberOut, status_code=201)
+def invite(
+    project_id: uuid.UUID, body: MemberCreate, db: Session = Depends(get_db), user_id: uuid.UUID = Depends(get_dev_user_id)
+) -> MemberOut:
+    project, role = _allowed(db, project_id, user_id, Permission.MANAGE_MEMBERS)
+    try:
+        row = add_member(db, project.id, role, body.user_id, body.role)
+    except MemberError as exc:
+        db.rollback()
+        raise _denied(exc) from exc
+    db.commit()
+    return MemberOut.model_validate(row)
+
+
+@router.patch("/{project_id}/members/{member_id}", response_model=MemberOut)
+def set_role(
+    project_id: uuid.UUID,
+    member_id: uuid.UUID,
+    body: MemberUpdate,
+    db: Session = Depends(get_db),
+    user_id: uuid.UUID = Depends(get_dev_user_id),
+) -> MemberOut:
+    project, role = _allowed(db, project_id, user_id, Permission.MANAGE_MEMBERS)
+    try:
+        row = change_role(db, project.id, role, member_id, body.role)
+    except MemberError as exc:
+        db.rollback()
+        raise _denied(exc) from exc
+    db.commit()
+    return MemberOut.model_validate(row)
+
+
+@router.delete("/{project_id}/members/{member_id}", status_code=204)
+def dismiss(
+    project_id: uuid.UUID, member_id: uuid.UUID, db: Session = Depends(get_db), user_id: uuid.UUID = Depends(get_dev_user_id)
+) -> Response:
+    project, role = _allowed(db, project_id, user_id, Permission.MANAGE_MEMBERS)
+    try:
+        remove_member(db, project.id, role, member_id)
+    except MemberError as exc:
+        db.rollback()
+        raise _denied(exc) from exc
     db.commit()
     return Response(status_code=204)

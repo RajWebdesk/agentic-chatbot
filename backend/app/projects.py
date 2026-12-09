@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Project, ProjectOrigin, ProjectSettings
+from app.models import Project, ProjectMember, ProjectOrigin, ProjectSettings, new_widget_id
 
 # The settings columns a caller may change (project_id and updated_at are never taken from a caller).
 SETTINGS_FIELDS = (
@@ -121,6 +121,26 @@ def update_project(db: Session, project: Project, *, name: str | None = None, st
     project.updated_at = datetime.now(timezone.utc)
     db.flush()
     return project
+
+
+def rotate_widget_id(db: Session, project: Project) -> Project:
+    """Give the project a NEW public widget id. The old id stops opening sessions at once (sessions already open keep
+    working: they are tied to the project, not to the id). Use it when a widget id has been copied where it should not be."""
+    project.public_widget_id = new_widget_id()
+    project.updated_at = datetime.now(timezone.utc)
+    db.flush()
+    return project
+
+
+def projects_of_user(db: Session, user_id: uuid.UUID) -> list[tuple[Project, str]]:
+    """(project, role) for every project this person is a member of: nobody sees a project they do not belong to."""
+    rows = db.execute(
+        select(Project, ProjectMember.role)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .where(ProjectMember.user_id == user_id)
+        .order_by(Project.created_at, Project.name)
+    ).all()
+    return [(project, role) for project, role in rows]
 
 
 def list_origins(db: Session, project_id: uuid.UUID) -> list[ProjectOrigin]:

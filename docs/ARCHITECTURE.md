@@ -94,7 +94,8 @@ Flow of `POST /api/chat`: validate the request, read recent history for the curr
 ### Project isolation (core rule)
 
 - Every project-owned table has a `project_id` column (D-011).
-- The backend resolves the project from trusted information (public widget ID plus validated origin and session). The AI never chooses a project.
+- The backend resolves the project from trusted information (public widget ID plus validated origin, then a signed visitor session; built in Phase 6, D-073 and D-078). The AI never chooses a project.
+- Management of a project (settings, websites, members) checks the caller's role first: owner, admin or staff (D-080); real login arrives in Phase 7. Row-Level Security is planned for Phase 10 (D-081).
 - Every database query, tool call and document search is limited to the resolved project.
 - Credentials are stored encrypted, and are never sent to the browser or the AI model.
 - Customer messages and uploaded documents are treated as untrusted input.
