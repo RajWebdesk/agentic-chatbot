@@ -4,6 +4,38 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
+### Added (Phase 7, step 7; D-082)
+- `tests/test_dashboard_boundaries.py` (7 tests, 1410 in total): a matrix of every project endpoint against owner, admin, staff, a stranger, a role in another project and no login; the development header is refused outside development; ids from another project do not work through this project's address; a project endpoint without a row in the matrix fails the suite. No application bug found.
+- Project page: a section link bar.
+
+### Added (Phase 7, step 6; D-082)
+- Read-only views for every member: `GET /api/projects/{id}/conversations` (newest first, paged), `/conversations/{id}` (messages plus tool name, result and time; never tool arguments), `/usage?days=` (replies, tokens, tools, latency, answer checks, per day; cost only when prices are set) and `/ai-config` (the AI values in force and where each comes from; no keys or prices). A conversation of another project answers 404. Dashboard: Conversations pages, Usage and "AI settings in force" sections. 12 new tests (1403 backend tests in total).
+
+### Added (Phase 7, step 5; D-082)
+- Store connection from the dashboard: `GET/PUT/DELETE /api/projects/{id}/store` (view: any member; connect and switch off: owner or admin). The address and private token are checked against the store first and nothing is saved if it refuses; the token is sealed, never returned, logged or echoed. Same shop on two projects: 409. No encryption key: 503.
+- Validation errors (422) no longer repeat the rejected input anywhere in the API, so a pasted token cannot be echoed back.
+- `allowed_in_project(permission)` moved to `app/deps.py` and is shared by the knowledge and store endpoints. Store section on the project page. 22 new tests (1391 backend tests in total).
+
+### Changed (Phase 7, step 4; D-082)
+- Knowledge endpoints moved to `/api/projects/{id}/knowledge/documents` (upload, list, delete). The caller must be signed in and hold the permission in that project: staff may list, owner and admin may upload and delete; a non-member gets 404. The check runs before the file is read. The old development-only `/api/knowledge/...` endpoints and `get_current_project_id` are removed.
+- Dashboard: Knowledge section on the project page (replaces the old `/knowledge` test page). To use the Default project's documents, give your user a role in it with `scripts/manage_members.py`. 1369 backend tests.
+
+### Added (Phase 7, step 3; D-082)
+- Migration 0010: `project_invites`. Owner or admin invites by email (only an owner may invite an owner); the invite is accepted automatically when the person signs in with a VERIFIED matching email (Clerk's `email_verified` claim must be true), is single use, expires after 14 days and can be cancelled. An invite never changes an existing member's role.
+- Endpoints: `GET/POST /api/projects/{id}/invites`, `DELETE .../invites/{invite_id}`; the members list now includes emails.
+- Dashboard: Team section (members, roles, remove, invitations). 15 new tests (1365 backend tests in total).
+
+### Added (Phase 7, step 2)
+- Dashboard pages: project list and create, project switcher (only the caller's projects), project page with settings form, allowed websites, widget id, rename, suspend and widget-id rotation (owner only). Buttons are hidden by role; the backend still checks every call. No backend change.
+- Built and type-checked only: not yet used live, because the owner skipped the Clerk setup for now.
+
+### Added (Phase 7, step 1; D-082)
+- Migration 0009: `users` (Clerk user id mapped to our own id, email, last login).
+- `app/auth.py`: verifies Clerk session tokens (RS256 only, issuer, expiry, allowed website); `get_current_user_id` replaces the development-only dependency; `GET /api/me`.
+- The project endpoints are no longer development-only; the `X-Dev-User-Id` header is honoured in development only.
+- Frontend: `@clerk/nextjs`, sign-in and sign-up pages, protected `/dashboard` with a "who am I" check (`src/proxy.ts`).
+- Dependency: `PyJWT` (backend), `@clerk/nextjs` (frontend). Dockerfile: longer uv download timeout (the network was slow). 16 new tests (1350 backend tests in total).
+
 ### Added (Phase 6, steps 5 and 6)
 - Row-Level Security spiked in a scratch database (dropped afterwards; nothing in the repository); decision D-081: adopt in Phase 10.
 - `tests/test_tenant_isolation.py`: database shape, chat records, store connections and tokens, no shared caches (9 tests; 1334 in total).

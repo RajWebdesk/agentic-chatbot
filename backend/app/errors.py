@@ -8,6 +8,7 @@ details. The real cause is already logged by the AI service (for AI failures) or
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -68,6 +69,13 @@ _AI_ERROR_ANSWERS: list[tuple[type[AIServiceError], int, str]] = [
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(RequestValidationError)
+    async def handle_bad_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI's default answer repeats the rejected input. That could echo a pasted access token, so only the
+        # place and the reason are sent back.
+        problems = [{"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")} for e in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": problems})
+
     @app.exception_handler(AIServiceError)
     async def handle_ai_error(request: Request, exc: AIServiceError) -> JSONResponse:
         for error_type, status_code, message in _AI_ERROR_ANSWERS:

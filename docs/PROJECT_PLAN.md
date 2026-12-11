@@ -152,20 +152,20 @@ Initial tools (mock data where necessary): `search_products`, `get_product_detai
 
 Sections: Overview, Projects, Integrations, Knowledge Base, Conversations, AI Configuration, Team and Roles, Usage and Analytics (basic), Platform Settings (V2). Build only the sections each phase needs.
 
-- [ ] 7.1 Build dashboard authentication UI and flows
-- [ ] 7.2 Create dashboard layout/navigation
-- [ ] 7.3 Build project list and project creation
-- [ ] 7.4 Build project settings and editing
-- [ ] 7.5 Implement authorized project switching
-- [ ] 7.6 Add integration management UI
-- [ ] 7.7 Add knowledge-base management UI
-- [ ] 7.8 Add conversation history and review UI
-- [ ] 7.9 Add chatbot/agent configuration UI
-- [ ] 7.10 Add team management and role controls
-- [ ] 7.11 Add basic usage/analytics views
-- [ ] 7.12 (V2) Add model/provider configuration controls without exposing secrets
-- [ ] 7.13 (V2) Test permissions and project boundaries across the dashboard
-- [ ] 7.14 (V2) Finish the store authorization/connection flow deferred from task 4.3
+- [ ] 7.1 Build dashboard authentication UI and flows (BUILT 2026-12-11, D-082: Clerk token check, `users` table (0009), `GET /api/me`, sign-in and sign-up pages, protected `/dashboard`; waiting for the owner to create the Clerk application and add the keys, then a live sign-in check)
+- [ ] 7.2 Create dashboard layout/navigation (BUILT 2026-12-11: header with project switcher and user button, section links on the project page, back links on conversation pages; not yet checked live)
+- [ ] 7.3 Build project list and project creation (BUILT 2026-12-11, type check, lint and build pass; NOT yet checked live: needs the Clerk keys)
+- [ ] 7.4 Build project settings and editing (BUILT 2026-12-11, type check, lint and build pass; NOT yet checked live: needs the Clerk keys)
+- [ ] 7.5 Implement authorized project switching (BUILT 2026-12-11, type check, lint and build pass; NOT yet checked live: needs the Clerk keys): the switcher lists only the caller's projects; the backend checks every request
+- [ ] 7.6 Add integration management UI (BUILT 2026-12-11: Store connection section; not yet checked live)
+- [ ] 7.7 Add knowledge-base management UI (BUILT 2026-12-11, D-082: the knowledge API moved to `/api/projects/{id}/knowledge/documents`, signed-in and permission-checked (staff view; owner/admin upload and delete); Knowledge section on the project page; the old development-only `/api/knowledge` and `/knowledge` page are gone; 1369 backend tests; dashboard not yet checked live)
+- [ ] 7.8 Add conversation history and review UI (BUILT 2026-12-11: `GET /api/projects/{id}/conversations` (paged) and `/conversations/{id}`, read-only, any member; tool runs show name, result and time only; list and detail pages; not yet checked live)
+- [ ] 7.9 Add chatbot/agent configuration UI (BUILT 2026-12-11: the project's own AI values are edited in Settings (step 2); "AI settings in force" shows what is really used and where each value comes from; not yet checked live)
+- [ ] 7.10 Add team management and role controls (BUILT 2026-12-11, D-082: migration 0010 `project_invites`, invite by verified email, accept at sign-in, 14-day expiry, cancel; Team section on the project page; backend tested (1365 tests); dashboard not yet checked live: needs the Clerk keys)
+- [ ] 7.11 Add basic usage/analytics views (BUILT 2026-12-11: `GET /api/projects/{id}/usage?days=` replies, tokens, tools, latency, answer checks, per day; cost only if prices are set; 1403 backend tests; not yet checked live)
+- [ ] 7.12 (V2) Add model/provider configuration controls without exposing secrets (BUILT read-only 2026-12-11: `GET /api/projects/{id}/ai-config` shows provider, model and limits, never keys or prices; provider and model stay platform-wide and are changed on the server)
+- [x] 7.13 (V2) Test permissions and project boundaries across the dashboard (done 2026-12-11: `tests/test_dashboard_boundaries.py` checks every project endpoint, read from the API description, for owner, admin, staff, a stranger, a role in another project, no login, and the development header outside development; ids of another project fail through this project's address; a new endpoint without a row fails the suite; 1410 backend tests)
+- [ ] 7.14 (V2) Finish the store authorization/connection flow deferred from task 4.3 (BUILT 2026-12-11 as the paste-the-private-token flow, D-049: `PUT/GET/DELETE /api/projects/{id}/store`, the store is checked before anything is saved, token sealed and never returned; 1391 backend tests; a Shopify "Install app" OAuth flow for merchants remains a later option)
 
 **Deliverables:** Dashboard for managing projects, connections, documents, conversations, settings and team access.
 **Completion criteria:** An authorized owner/admin can manage their project and chatbot without editing database records directly.

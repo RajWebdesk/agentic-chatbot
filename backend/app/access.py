@@ -22,8 +22,7 @@ from app.models import ProjectMember
 
 
 class Permission(str, Enum):
-    # See the project, its settings, its websites and its team; read conversations and usage (the last two have no
-    # endpoint yet: they arrive with the dashboard, Phase 7).
+    # See the project, its settings, its websites and its team; read conversations and usage (`routers/insights.py`).
     VIEW_PROJECT = "view_project"
     MANAGE_KNOWLEDGE = "manage_knowledge"  # upload and delete knowledge documents (dashboard, Phase 7)
     EDIT_SETTINGS = "edit_settings"  # settings, allowed websites, project name

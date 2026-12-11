@@ -1,0 +1,155 @@
+import { API_URL } from "./api";
+
+// Calls the backend as the signed-in dashboard user: the Clerk session token goes in the Authorization header.
+// The backend verifies it on every call and decides what this person may see; nothing here is trusted.
+export class DashboardApiError extends Error {
+  readonly status: number | null;
+  constructor(message: string, status: number | null) {
+    super(message);
+    this.name = "DashboardApiError";
+    this.status = status;
+  }
+}
+
+type GetToken = () => Promise<string | null>;
+
+export async function dashboardFetch<T>(
+  path: string,
+  getToken: GetToken,
+  init: RequestInit = {},
+  timeoutMs = 15_000,
+): Promise<T> {
+  const token = await getToken();
+  if (!token) throw new DashboardApiError("Please sign in again.", 401);
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    throw new DashboardApiError("Could not reach the server. Try again in a moment.", null);
+  }
+  if (!response.ok) {
+    let detail = "Something went wrong. Try again.";
+    try {
+      const body = (await response.json()) as { detail?: unknown };
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      // keep the generic text
+    }
+    throw new DashboardApiError(detail, response.status);
+  }
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+// ---- shapes returned by the project endpoints (backend: app/project_schemas.py) ----
+
+export type Role = "owner" | "admin" | "staff";
+
+export type ProjectListItem = {
+  id: string;
+  name: string;
+  public_widget_id: string;
+  status: "active" | "suspended";
+  created_at: string;
+  updated_at: string;
+  my_role: Role;
+};
+
+export type ProjectSettings = {
+  business_name: string | null;
+  support_email: string | null;
+  chatbot_name: string | null;
+  greeting: string | null;
+  project_instructions: string | null;
+  ai_temperature: number | null;
+  ai_top_p: number | null;
+  knowledge_similarity_cutoff: number | null;
+  knowledge_top_k: number | null;
+  updated_at: string;
+};
+
+export type ProjectOrigin = { id: number; origin: string; created_at: string };
+
+export type ProjectDetail = ProjectListItem & { settings: ProjectSettings; origins: ProjectOrigin[] };
+
+export type KnowledgeDocument = {
+  id: string;
+  filename: string;
+  title: string;
+  kind: "txt" | "pdf" | "docx";
+  size_bytes: number;
+  status: "processing" | "ready" | "failed";
+  chunk_count: number;
+  created_at: string;
+};
+
+// Must match KNOWLEDGE_MAX_FILE_BYTES on the backend (the backend is the real gatekeeper; this only gives instant feedback).
+export const MAX_FILE_BYTES = 10_000_000;
+export const ACCEPTED_TYPES = ".txt,.pdf,.docx";
+
+export type StoreState = {
+  connected: boolean;
+  platform: string | null;
+  shop_domain: string | null;
+  status: "active" | "disabled" | null;
+  shop_name: string | null;
+  updated_at: string | null;
+};
+
+// What each role may do. This only decides which buttons to show; the backend checks every request itself (D-076).
+export const canEdit = (role: Role) => role === "owner" || role === "admin";
+export const canManageProject = (role: Role) => role === "owner";
+
+export type Member = { user_id: string; role: Role; created_at: string; email: string | null };
+export type Invite = { id: string; email: string; role: Role; created_at: string; expires_at: string };
+
+// Which roles a person may hand out or touch (decision D-080): an admin never deals with owners. Display only.
+export const assignableRoles = (role: Role): Role[] => (role === "owner" ? ["owner", "admin", "staff"] : ["admin", "staff"]);
+export const canTouch = (actor: Role, target: Role) => canEdit(actor) && (actor === "owner" || target !== "owner");
+
+export type ConversationItem = {
+  id: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+  preview: string;
+};
+export type ConversationPage = { conversations: ConversationItem[]; next_before: string | null };
+export type ToolRun = { tool_name: string; ok: boolean; error_code: string | null; duration_ms: number };
+export type ConversationMessage = { id: number; role: "user" | "assistant"; content: string; created_at: string; tools: ToolRun[] };
+export type ConversationDetail = { id: string; status: string; created_at: string; updated_at: string; messages: ConversationMessage[] };
+
+export type UsageSummary = {
+  days: number;
+  replies: number;
+  conversations: number;
+  model_calls: number;
+  tool_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  average_latency_ms: number | null;
+  estimated_cost_usd: number | null;
+  guard: Record<string, number>;
+  per_day: { day: string; replies: number; input_tokens: number; output_tokens: number }[];
+};
+
+export type AIConfig = {
+  provider: string;
+  model: string | null;
+  temperature: number | null;
+  temperature_source: string;
+  top_p: number | null;
+  top_p_source: string;
+  knowledge_snippets: number;
+  knowledge_snippets_source: string;
+  knowledge_cutoff: number;
+  knowledge_cutoff_source: string;
+  max_output_tokens: number;
+  history_messages: number;
+  free_key_notice: boolean;
+};

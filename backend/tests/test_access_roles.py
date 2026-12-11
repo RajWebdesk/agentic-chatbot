@@ -82,10 +82,11 @@ def test_a_missing_or_bad_user_header_is_401(api):
     assert api.post(URL, json={"name": "X"}).status_code == 401
 
 
-def test_production_is_refused_before_anything_else(api, monkeypatch):
+def test_the_development_header_means_nothing_outside_development(api, monkeypatch):
     monkeypatch.setattr(settings, "environment", "production")
-    assert api.get(URL, headers=h(uid())).status_code == 403
-    assert api.get(URL).status_code == 403
+    assert api.get(URL, headers=h(uid())).status_code == 401
+    assert api.post(URL, json={"name": "X"}, headers=h(uid())).status_code == 401
+    assert api.get(URL).status_code == 401
 
 
 def test_the_creator_becomes_the_owner(api, db):

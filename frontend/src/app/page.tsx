@@ -11,7 +11,7 @@ export default function Home() {
         <Link href="/chat">Open the chat</Link>
       </p>
       <p>
-        <Link href="/knowledge">Manage the knowledge base (development only)</Link>
+        <Link href="/dashboard">Open the dashboard (sign-in required)</Link>
       </p>
     </main>
   );

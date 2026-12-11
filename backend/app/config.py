@@ -80,6 +80,15 @@ class Settings(BaseSettings):
     # A visitor session ends after this many days WITHOUT use (each use pushes the end date forward).
     session_lifetime_days: int = Field(default=30, ge=1, le=365)
 
+    # Dashboard login with Clerk (Phase 7, D-082). The backend only VERIFIES Clerk's session tokens, which needs no secret:
+    # the issuer is your Clerk "Frontend API URL" (for example https://something.clerk.accounts.dev). Leave it empty and
+    # every dashboard request that sends a token is answered 503 (fail closed). The signing keys are fetched from
+    # `<issuer>/.well-known/jwks.json` unless CLERK_JWKS_URL says otherwise.
+    clerk_issuer: str | None = None
+    clerk_jwks_url: str | None = None
+    # Websites allowed to have signed the token in (Clerk's `azp` claim). Empty: the CORS origins.
+    clerk_authorized_parties: list[str] = []
+
     # Chat limits. They cap cost and abuse: a long message or a huge history means a
     # bigger (more expensive) AI request.
     max_message_chars: int = 2000  # NOTE: also used when the request schema is defined
@@ -151,6 +160,8 @@ class Settings(BaseSettings):
         "ai_reasoning_effort",
         "token_encryption_key",
         "session_signing_key",
+        "clerk_issuer",
+        "clerk_jwks_url",
         "knowledge_embedding_model",
         "ai_temperature",
         "ai_top_p",

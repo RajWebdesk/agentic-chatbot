@@ -144,7 +144,29 @@ class MemberOut(BaseModel):
     user_id: uuid.UUID
     role: str
     created_at: datetime
+    email: str | None = None  # known only for people who signed in through Clerk
 
 
 class MemberList(BaseModel):
     members: list[MemberOut]
+
+
+class InviteCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: SettingsEmail
+    role: Role
+
+
+class InviteOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    email: str
+    role: str
+    created_at: datetime
+    expires_at: datetime
+
+
+class InviteList(BaseModel):
+    invites: list[InviteOut]

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import engine, get_db
-from app.deps import get_current_project_id
+from app.members import grant_role
 from app.ai.types import AIUnavailableError
 from app.knowledge.embeddings import FakeEmbeddingService, get_embedding_service
 from app.knowledge.storage import LocalFileStorage
@@ -21,7 +21,8 @@ from app.models import DEFAULT_PROJECT_ID, KnowledgeChunk, KnowledgeDocument, Pr
 from app.routers.knowledge import get_storage
 
 POLICY = b"# Returns\n\nItems can be returned within 15 days if unused.\n\n# Shipping\n\nWe ship in 3 to 5 working days."
-URL = "/api/knowledge/documents"
+ME = uuid.UUID("00000000-0000-4000-8000-0000000000bb")  # the signed-in development user: owner of the Default project
+URL = f"/api/projects/{DEFAULT_PROJECT_ID}/knowledge/documents"
 OCTET = {"Content-Type": "application/octet-stream"}
 
 
@@ -36,6 +37,7 @@ def db() -> Iterator[Session]:
     # (committed into the test's savepoint, so a rollback inside the code under test cannot bring
     # the real documents back)
     session.execute(delete(KnowledgeDocument))
+    grant_role(session, DEFAULT_PROJECT_ID, ME, "owner")
     session.commit()
     try:
         yield session
@@ -57,7 +59,7 @@ def client(db, folder) -> Iterator[TestClient]:
     app.dependency_overrides[get_embedding_service] = lambda: FakeEmbeddingService()
     app.dependency_overrides[get_storage] = lambda: LocalFileStorage(folder)
     try:
-        yield TestClient(app)
+        yield TestClient(app, headers={"X-Dev-User-Id": str(ME)})
     finally:
         app.dependency_overrides.clear()
 
@@ -152,14 +154,26 @@ def test_a_busy_ai_gives_a_safe_answer_and_saves_nothing(client, db):
     assert upload(client).status_code == 201  # retrying the same file works
 
 
-def test_the_endpoints_are_development_only_for_now(client, monkeypatch):
+def test_nobody_is_let_in_without_signing_in(db, folder):
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_embedding_service] = lambda: FakeEmbeddingService()
+    app.dependency_overrides[get_storage] = lambda: LocalFileStorage(folder)
+    try:
+        anonymous = TestClient(app)
+        assert upload(anonymous).status_code == 401
+        assert anonymous.get(URL).status_code == 401
+        assert anonymous.delete(f"{URL}/{uuid.uuid4()}").status_code == 401
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_the_development_header_is_refused_outside_development(client, monkeypatch):
     monkeypatch.setattr(settings, "environment", "production")
-    assert upload(client).status_code == 403
-    assert client.get(URL).status_code == 403
-    assert client.delete(f"{URL}/{uuid.uuid4()}").status_code == 403
+    assert upload(client).status_code == 401
+    assert client.get(URL).status_code == 401
 
 
-def test_the_project_cannot_be_chosen_by_the_caller(client, db):
+def test_the_project_in_the_address_decides_not_the_query(client, db):
     other = Project(name="Other")
     db.add(other)
     db.flush()
@@ -169,17 +183,52 @@ def test_the_project_cannot_be_chosen_by_the_caller(client, db):
     assert saved.project_id == DEFAULT_PROJECT_ID  # the extra parameter was ignored
 
 
-def test_one_project_cannot_list_or_delete_another_projects_documents(client, db):
+def _as(db, folder, role, project_id=DEFAULT_PROJECT_ID):
+    """A client for a new person holding `role` in `project_id` (None: not a member of it)."""
+    person = uuid.uuid4()
+    if role:
+        grant_role(db, project_id, person, role)
+        db.commit()
+    return TestClient(app, headers={"X-Dev-User-Id": str(person)})
+
+
+def test_staff_may_look_but_not_change_and_admin_may_change(client, db, folder):
+    document_id = upload(client).json()["id"]
+    staff, admin = _as(db, folder, "staff"), _as(db, folder, "admin")
+    assert [d["id"] for d in staff.get(URL).json()["documents"]] == [document_id]
+    assert upload(staff, "x.txt").status_code == 403
+    assert staff.delete(f"{URL}/{document_id}").status_code == 403
+    assert upload(admin, "admin.txt", b"# Gifts\n\nGift cards last a year.").status_code == 201
+    assert admin.delete(f"{URL}/{document_id}").status_code == 204
+
+
+def test_a_non_member_gets_not_found_for_a_real_and_a_missing_project(client, db, folder):
+    outsider = _as(db, folder, None)
+    missing = f"/api/projects/{uuid.uuid4()}/knowledge/documents"
+    assert upload(outsider).status_code == 404
+    for base in (URL, missing):
+        assert outsider.get(base).status_code == 404
+        assert outsider.delete(f"{base}/{uuid.uuid4()}").status_code == 404
+    assert outsider.post(f"{missing}?filename=a.txt", content=POLICY, headers=OCTET).status_code == 404
+
+
+def test_a_refused_upload_saves_nothing(client, db, folder):
+    before = count(db, KnowledgeDocument)
+    assert upload(_as(db, folder, "staff")).status_code == 403
+    assert upload(_as(db, folder, None)).status_code == 404
+    assert count(db, KnowledgeDocument) == before
+
+
+def test_one_project_cannot_list_or_delete_another_projects_documents(client, db, folder):
     document_id = upload(client).json()["id"]
     other = Project(name="Other")
     db.add(other)
     db.flush()
-    app.dependency_overrides[get_current_project_id] = lambda: other.id
-    try:
-        assert client.get(URL).json() == {"documents": []}
-        assert client.delete(f"{URL}/{document_id}").status_code == 404
-    finally:
-        app.dependency_overrides.pop(get_current_project_id, None)
+    grant_role(db, other.id, ME, "owner")  # the same person owns both projects
+    db.commit()
+    other_url = f"/api/projects/{other.id}/knowledge/documents"
+    assert client.get(other_url).json() == {"documents": []}
+    assert client.delete(f"{other_url}/{document_id}").status_code == 404
     assert [d["id"] for d in client.get(URL).json()["documents"]] == [document_id]
 
 

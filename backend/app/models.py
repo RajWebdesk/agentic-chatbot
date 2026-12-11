@@ -24,6 +24,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -141,8 +142,25 @@ class ProjectOrigin(Base):
 MEMBER_ROLES = ("owner", "admin", "staff")
 
 
+class User(Base):
+    """A dashboard user (Phase 7, D-082). Login itself is Clerk's job; this row only maps the Clerk user to OUR id.
+
+    `project_members.user_id` holds this `id`. It has no foreign key on purpose: development and test users made with the
+    development-only header have no row here. The email is the one Clerk reports; nothing else about the person is kept.
+    """
+
+    __tablename__ = "users"
+    __table_args__ = (Index("ix_users_email_lower", func.lower(text("email"))),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    clerk_user_id: Mapped[str] = mapped_column(String(100), unique=True)
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class ProjectMember(Base):
-    """A person who may manage a project. `user_id` has no foreign key yet: users arrive with login (Phase 7)."""
+    """A person who may manage a project. `user_id` is a `users.id` (no foreign key; see `User`)."""
 
     __tablename__ = "project_members"
     __table_args__ = (CheckConstraint("role IN ('owner', 'admin', 'staff')", name="ck_project_members_role"),)
@@ -151,6 +169,30 @@ class ProjectMember(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     role: Mapped[str] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProjectInvite(Base):
+    """An open invitation to join a project (Phase 7, task 7.10). Deleted when accepted or cancelled; unusable after `expires_at`.
+
+    It is matched at sign-in by the person's VERIFIED email (`app/invites.py`). `invited_by` is a `users.id` (or a development
+    id), with no foreign key, like `project_members.user_id`.
+    """
+
+    __tablename__ = "project_invites"
+    __table_args__ = (
+        CheckConstraint("role IN ('owner', 'admin', 'staff')", name="ck_project_invites_role"),
+        CheckConstraint("expires_at > created_at", name="ck_project_invites_expiry"),
+        Index("uq_project_invites_project_email", "project_id", func.lower(text("email")), unique=True),
+        Index("ix_project_invites_email", func.lower(text("email"))),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    email: Mapped[str] = mapped_column(String(320))
+    role: Mapped[str] = mapped_column(String(20))
+    invited_by: Mapped[uuid.UUID] = mapped_column(Uuid)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class VisitorSession(Base):

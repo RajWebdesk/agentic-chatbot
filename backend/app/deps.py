@@ -5,9 +5,11 @@ import uuid
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
+from app.access import AccessError, Permission, authorize
+from app.auth import SIGN_IN_AGAIN, AuthError, user_for_claims, verify_token
 from app.config import settings
 from app.db import get_db
-from app.models import DEFAULT_PROJECT_ID
+from app.invites import accept_invites
 from app.project_context import ProjectContext, load_project_context
 from app.sessions import ResolvedSession, SessionError, resolve_session
 
@@ -39,37 +41,50 @@ def get_project_context(
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
 
 
-def get_dev_user_id(x_dev_user_id: str | None = Header(default=None)) -> uuid.UUID:
-    """TEMPORARY stand-in for login (Phase 7): who is calling a management endpoint.
+def get_current_user_id(
+    authorization: str | None = Header(default=None),
+    x_dev_user_id: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> uuid.UUID:
+    """Who is calling a management (dashboard) endpoint (Phase 7, D-082).
 
-    The caller names itself in the `X-Dev-User-Id` header (a UUID). This is NOT security: anyone who can reach the API can
-    claim to be anyone, which is why every management endpoint also refuses to run outside development (D-075). It exists
-    so the role checks (`app/access.py`) can be built and tested now; real login replaces ONLY this function.
+    Normal path: `Authorization: Bearer <Clerk session token>`, verified by `app/auth.py`; the answer is OUR user id.
+    Development only: the `X-Dev-User-Id` header (a UUID) names the caller without any login, so the role checks can be
+    tested without Clerk. That header is NOT security and is ignored (401) when ENVIRONMENT is not "development".
+    A request that carries a bearer token never falls back to the development header.
     """
-    if not x_dev_user_id:
-        raise HTTPException(status_code=401, detail="Say who you are with the X-Dev-User-Id header (development only).")
-    try:
-        return uuid.UUID(x_dev_user_id)
-    except ValueError:
-        raise HTTPException(status_code=401, detail="X-Dev-User-Id must be a UUID.") from None
+    if authorization:
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer":
+            raise HTTPException(status_code=401, detail=SIGN_IN_AGAIN)
+        try:
+            claims = verify_token(token.strip())
+            user = user_for_claims(db, claims)
+            if accept_invites(db, user, email_verified=claims.email_verified):
+                db.commit()  # the person has just joined one or more projects
+            return user.id
+        except AuthError as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+    if x_dev_user_id and settings.environment == "development":
+        try:
+            return uuid.UUID(x_dev_user_id)
+        except ValueError:
+            raise HTTPException(status_code=401, detail="X-Dev-User-Id must be a UUID.") from None
+    raise HTTPException(status_code=401, detail="Sign in to continue.")
 
 
-def require_development() -> None:
-    """TEMPORARY guard: there is no login yet (Phase 7), so project management exists only in development.
+def allowed_in_project(permission: Permission):
+    """A dependency that answers with the project id only if the signed-in caller holds `permission` in that project."""
 
-    Outside development the endpoints that use this answer 403 (decision D-075).
-    """
-    if settings.environment != "development":
-        raise HTTPException(status_code=403, detail="Project management is not available yet.")
+    def check(
+        project_id: uuid.UUID,
+        db: Session = Depends(get_db),
+        user_id: uuid.UUID = Depends(get_current_user_id),
+    ) -> uuid.UUID:
+        try:
+            authorize(db, project_id, user_id, permission)
+        except AccessError as error:
+            raise HTTPException(status_code=error.status, detail=error.message) from None
+        return project_id
 
-
-def get_current_project_id() -> uuid.UUID:
-    """Tell the endpoint which project this request belongs to.
-
-    TEMPORARY (until Phase 6): there is only one project, so this always returns the
-    Default project. In Phase 6 this becomes the trusted project resolver (public widget
-    ID + validated origin and session). Every query already filters by this value, so
-    swapping in the real resolver changes only this function. The project must NEVER
-    come from the request body or from the AI.
-    """
-    return DEFAULT_PROJECT_ID
+    return check

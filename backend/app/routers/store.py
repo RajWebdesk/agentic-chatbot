@@ -1,0 +1,127 @@
+"""A project's store connection from the dashboard (Phase 7, tasks 7.6 and 7.14; replaces `scripts/connect_store` for owners).
+
+    GET    /api/projects/{id}/store     is a store connected? (any member; never shows the token)
+    PUT    /api/projects/{id}/store     connect or replace the store (owner or admin)   body: {shop_domain, token}
+    DELETE /api/projects/{id}/store     switch the store off (owner or admin)
+
+The token travels from the browser to the backend once, is checked against the store, sealed with the encryption key and saved.
+It is never returned, logged or sent to the AI. Nothing is saved if the store refuses the token.
+"""
+
+import logging
+import uuid
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.access import Permission
+from app.db import get_db
+from app.deps import allowed_in_project, get_current_user_id
+from app.models import StoreConnection
+from app.security.crypto import SecretsError, get_token_cipher
+from app.stores.connections import (
+    StoreAlreadyConnectedError,
+    StoreConnectionError,
+    disable_store_connection,
+    save_store_connection,
+)
+from app.stores.verify import verify_shopify_store
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/projects/{project_id}/store")
+
+NOT_SET_UP = "Store connections are not set up on this server."
+
+
+class StoreIn(BaseModel):
+    """Plain strings on purpose: their checks live in `app/stores/connections.py` and answer with safe messages."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    shop_domain: str
+    token: str
+
+
+class StoreOut(BaseModel):
+    connected: bool
+    platform: str | None = None
+    shop_domain: str | None = None
+    status: str | None = None  # "active" or "disabled"
+    shop_name: str | None = None  # only known right after connecting
+    updated_at: datetime | None = None
+
+
+def get_store_verifier():
+    """The function that checks an address and token against the real store. Tests replace it."""
+    return verify_shopify_store
+
+
+def _out(connection: StoreConnection | None, shop_name: str | None = None) -> StoreOut:
+    if connection is None:
+        return StoreOut(connected=False)
+    return StoreOut(
+        connected=connection.status == "active",
+        platform=connection.platform,
+        shop_domain=connection.shop_domain,
+        status=connection.status,
+        shop_name=shop_name,
+        updated_at=connection.updated_at,
+    )
+
+
+def _connection(db: Session, project_id: uuid.UUID) -> StoreConnection | None:
+    return db.scalar(select(StoreConnection).where(StoreConnection.project_id == project_id))
+
+
+@router.get("", response_model=StoreOut)
+def read_store(
+    project_id: uuid.UUID = Depends(allowed_in_project(Permission.VIEW_PROJECT)), db: Session = Depends(get_db)
+) -> StoreOut:
+    return _out(_connection(db, project_id))
+
+
+@router.put("", response_model=StoreOut)
+def connect_store(
+    body: StoreIn,
+    project_id: uuid.UUID = Depends(allowed_in_project(Permission.MANAGE_STORE)),
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+    verify=Depends(get_store_verifier),
+) -> StoreOut:
+    try:
+        cipher = get_token_cipher()
+    except SecretsError:
+        raise HTTPException(status_code=503, detail=NOT_SET_UP) from None
+    try:
+        token = body.token.strip()
+        domain = body.shop_domain.strip().lower().removeprefix("https://").rstrip("/")
+        shop_name = verify(project_id, domain, token)  # nothing is saved unless the store accepts the token
+        save_store_connection(
+            db, cipher, project_id=project_id, platform="shopify", shop_domain=domain, token_kind="storefront_private", token=token
+        )
+    except StoreAlreadyConnectedError as error:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(error)) from None
+    except StoreConnectionError as error:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    db.commit()
+    logger.info("store connected from the dashboard (project=%s, by=%s)", project_id, user_id)
+    return _out(_connection(db, project_id), shop_name)
+
+
+@router.delete("", status_code=204)
+def disconnect_store(
+    project_id: uuid.UUID = Depends(allowed_in_project(Permission.MANAGE_STORE)),
+    user_id: uuid.UUID = Depends(get_current_user_id),
+    db: Session = Depends(get_db),
+) -> Response:
+    if not disable_store_connection(db, project_id=project_id):
+        raise HTTPException(status_code=404, detail="This project has no store connection.")
+    db.commit()
+    logger.info("store disconnected from the dashboard (project=%s, by=%s)", project_id, user_id)
+    return Response(status_code=204)

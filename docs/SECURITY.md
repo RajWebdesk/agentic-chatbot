@@ -35,6 +35,8 @@ login and no widget yet, so it is a development system. Several protections belo
 | Store | the adapter is chosen per project; one shop can feed only one project |
 | Settings and prompts | each project's names, notes, model and knowledge settings come from its own rows (D-079); the notes are fenced after the platform rules |
 | Caches | the application keeps no process-wide caches (a test fails if one is added) |
+| Knowledge | the endpoints take the project from the address, but only after the signed-in caller's role in it is checked (view: any member; upload, delete: owner or admin) |
+| Store tokens | pasted once in the dashboard, checked against the store, sealed with the encryption key and never returned, logged or echoed (422 answers drop the rejected input); owner or admin only |
 | Tests | cross-project tests for knowledge, conversations and sessions, tools, store connections (a token sealed for one project cannot be opened as another), roles, the database shape (every project table has a non-null `project_id` with a foreign key) and every record a chat leaves behind (`test_tenant_isolation.py`) |
 
 **Gaps:** no Row-Level Security (adopted for Phase 10, D-081); the live two-store demo through the chat is not done yet
@@ -60,8 +62,13 @@ sections 4 and 11).
   that does not exist; a member without the permission gets 403. An admin cannot add, promote, change or remove an owner;
   a project always keeps one owner. The caller is named by the development-only `X-Dev-User-Id` header, which is NOT
   security (anyone can claim to be anyone), so these endpoints still answer 403 outside development until login exists.
-- Planned: dashboard login (D-007; replaces only the `X-Dev-User-Id` stand-in), authorized project switching,
-  widget public id plus origin and session validation in the widget (Phases 7 and 8).
+- **Dashboard login (since 2026-12-11, D-082):** Clerk handles passwords, verification and MFA; we store none. The backend
+  verifies the Clerk session token on every management request (`app/auth.py`): RS256 signature against Clerk's published
+  keys, expiry, issuer, and the website it was issued for. No Clerk settings: 503 for everyone, never a free pass. A request
+  with a bearer token never falls back to the development header, which is refused outside development.
+  Team invites are accepted only for a VERIFIED email (Clerk's `email_verified` claim), once, within 14 days.
+  Conversation history, usage and AI settings are read-only and visible to every member of the project (staff included); the conversation text is customers' words, so the dashboard shows it but nothing copies it elsewhere. Tool arguments and results are never returned, only name, success and time.
+  Still to do: MFA before real customers, authorized project switching in the dashboard (7.5), widget checks (Phase 8).
 
 ## 5. Secrets and credentials
 

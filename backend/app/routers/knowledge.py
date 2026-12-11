@@ -1,13 +1,13 @@
-"""Knowledge base endpoints: upload, list and delete a project's documents (Phase 5, task 5.1).
+"""Knowledge base endpoints: upload, list and delete a project's documents (Phase 5 task 5.1; Phase 7 task 7.7).
 
 The file travels as the raw request body (no multipart form), so no extra package is needed:
-    POST /api/knowledge/documents?filename=returns.pdf     body = the file's bytes
+    POST   /api/projects/{id}/knowledge/documents?filename=returns.pdf     body = the file's bytes   (owner or admin)
+    GET    /api/projects/{id}/knowledge/documents                          (any member)
+    DELETE /api/projects/{id}/knowledge/documents/{document_id}            (owner or admin)
 
-TEMPORARY (until login arrives in Phase 7): these endpoints exist only in development. Anyone who
-can reach them could change the knowledge base, so outside development they answer 403.
-
-The project comes from the backend (`get_current_project_id`), never from the request. AI
-provider failures (busy, out of quota...) are turned into safe answers by the global handler in
+The caller must be signed in (`get_current_user_id`) and hold the permission in THAT project (`app/access.py`, D-076): a
+person who is not a member gets "not found", a member without the permission gets "forbidden". The check runs BEFORE the
+file is read. AI provider failures (busy, out of quota...) are turned into safe answers by the global handler in
 `app/errors.py`, so they are not caught here.
 """
 
@@ -20,7 +20,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.deps import get_current_project_id
+from app.access import Permission
+from app.deps import allowed_in_project
 from app.knowledge.documents import DocumentError
 from app.knowledge.embeddings import EmbeddingService, get_embedding_service
 from app.knowledge.service import delete_document, ingest_document, list_documents
@@ -31,13 +32,7 @@ from app.validators import reject_nul
 logger = logging.getLogger(__name__)
 
 
-def require_development() -> None:
-    """TEMPORARY guard: there is no login yet, so the knowledge endpoints are development-only."""
-    if settings.environment != "development":
-        raise HTTPException(status_code=403, detail="Uploading documents is not available yet.")
-
-
-router = APIRouter(prefix="/api/knowledge", dependencies=[Depends(require_development)])
+router = APIRouter(prefix="/api/projects/{project_id}/knowledge")
 
 # Same answer for "does not exist" and "belongs to another project".
 DOCUMENT_NOT_FOUND = HTTPException(status_code=404, detail="Document not found")
@@ -77,7 +72,7 @@ async def upload_document(
     request: Request,
     filename: str = Query(min_length=1, max_length=255),
     db: Session = Depends(get_db),
-    project_id: uuid.UUID = Depends(get_current_project_id),
+    project_id: uuid.UUID = Depends(allowed_in_project(Permission.MANAGE_KNOWLEDGE)),
     embedder: EmbeddingService = Depends(get_embedding_service),
     storage: LocalFileStorage = Depends(get_storage),
 ) -> KnowledgeDocumentOut:
@@ -106,7 +101,7 @@ async def upload_document(
 @router.get("/documents", response_model=KnowledgeDocumentList)
 def get_documents(
     db: Session = Depends(get_db),
-    project_id: uuid.UUID = Depends(get_current_project_id),
+    project_id: uuid.UUID = Depends(allowed_in_project(Permission.VIEW_PROJECT)),
 ) -> KnowledgeDocumentList:
     documents = list_documents(db, project_id=project_id)
     return KnowledgeDocumentList(documents=[KnowledgeDocumentOut.model_validate(d) for d in documents])
@@ -116,7 +111,7 @@ def get_documents(
 def remove_document(
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
-    project_id: uuid.UUID = Depends(get_current_project_id),
+    project_id: uuid.UUID = Depends(allowed_in_project(Permission.MANAGE_KNOWLEDGE)),
     storage: LocalFileStorage = Depends(get_storage),
 ) -> Response:
     if not delete_document(db, project_id=project_id, document_id=document_id, storage=storage):

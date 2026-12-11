@@ -282,15 +282,15 @@ def test_deleting_a_project_removes_its_settings_origins_and_members(db):
 # ---------------------------------------------------------------- the API
 
 
-def test_the_endpoints_are_development_only_for_now(client, monkeypatch):
-    monkeypatch.setattr(settings, "environment", "production")
-    assert client.get(URL).status_code == 403
-    assert client.post(URL, json={"name": "X"}).status_code == 403
-    assert client.get(f"{URL}/{DEFAULT_PROJECT_ID}").status_code == 403
-    assert client.patch(f"{URL}/{DEFAULT_PROJECT_ID}", json={"status": "suspended"}).status_code == 403
-    assert client.patch(f"{URL}/{DEFAULT_PROJECT_ID}/settings", json={}).status_code == 403
-    assert client.post(f"{URL}/{DEFAULT_PROJECT_ID}/origins", json={"origin": "https://a.example.com"}).status_code == 403
-    assert client.delete(f"{URL}/{DEFAULT_PROJECT_ID}/origins/1").status_code == 403
+def test_the_development_header_is_not_a_login_outside_development(client, monkeypatch):
+    monkeypatch.setattr(settings, "environment", "production")  # the client still sends X-Dev-User-Id
+    assert client.get(URL).status_code == 401
+    assert client.post(URL, json={"name": "X"}).status_code == 401
+    assert client.get(f"{URL}/{DEFAULT_PROJECT_ID}").status_code == 401
+    assert client.patch(f"{URL}/{DEFAULT_PROJECT_ID}", json={"status": "suspended"}).status_code == 401
+    assert client.patch(f"{URL}/{DEFAULT_PROJECT_ID}/settings", json={}).status_code == 401
+    assert client.post(f"{URL}/{DEFAULT_PROJECT_ID}/origins", json={"origin": "https://a.example.com"}).status_code == 401
+    assert client.delete(f"{URL}/{DEFAULT_PROJECT_ID}/origins/1").status_code == 401
 
 
 def test_create_then_read_a_project(client):

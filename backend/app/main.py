@@ -13,7 +13,7 @@ from app.config import settings
 from app.db import get_db
 from app.errors import CatchAllErrorsMiddleware, register_error_handlers
 from app.models import ConnectionTest
-from app.routers import chat, knowledge, projects, session
+from app.routers import chat, insights, knowledge, me, projects, session, store
 
 logger = logging.getLogger(__name__)
 
@@ -45,15 +45,18 @@ app.add_middleware(CatchAllErrorsMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Content-Type", "X-Widget-Id", "X-Session-Token"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", "Authorization", "X-Widget-Id", "X-Session-Token"],
 )
 
 register_error_handlers(app)
 app.include_router(chat.router)
+app.include_router(insights.router)
 app.include_router(knowledge.router)
+app.include_router(me.router)
 app.include_router(projects.router)
 app.include_router(session.router)
+app.include_router(store.router)
 
 
 @app.get("/health")
