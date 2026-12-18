@@ -16,6 +16,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import rls
 from app.members import MemberError, _check_actor, _check_role_name
 from app.models import ProjectInvite, ProjectMember, User
 
@@ -92,10 +93,10 @@ def accept_invites(db: Session, user: User, *, email_verified: bool) -> int:
     ).all()
     accepted = 0
     for invite in invites:
-        if db.get(ProjectMember, (invite.project_id, user.id)) is None:
-            db.add(ProjectMember(project_id=invite.project_id, user_id=user.id, role=invite.role))
-            accepted += 1
-        db.delete(invite)
-    if invites:
-        db.flush()
+        with rls.project(db, invite.project_id):  # the membership and the used invitation both belong to that project
+            if db.get(ProjectMember, (invite.project_id, user.id)) is None:
+                db.add(ProjectMember(project_id=invite.project_id, user_id=user.id, role=invite.role))
+                accepted += 1
+            db.delete(invite)
+            db.flush()
     return accepted

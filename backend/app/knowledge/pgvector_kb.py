@@ -17,6 +17,7 @@ from collections.abc import Callable
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app import rls
 from app.config import settings
 from app.db_types import vector_literal
 from app.knowledge.embeddings import EmbeddingService
@@ -75,6 +76,7 @@ class PgVectorKnowledgeBase:
         count = min(max(wanted, 1), _MAX_LIMIT)
         query = vector_literal(self._embedder.embed_query(question), EMBEDDING_DIMENSIONS)
         with (self._session_factory or SessionLocal)() as db:
+            rls.use(db, project_id=self._project_id)
             rows = db.execute(
                 _SEARCH_SQL, {"query": query, "project_id": self._project_id, "limit": count}
             ).all()

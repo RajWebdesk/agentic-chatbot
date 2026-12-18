@@ -39,7 +39,7 @@ login and no widget yet, so it is a development system. Several protections belo
 | Store tokens | pasted once in the dashboard, checked against the store, sealed with the encryption key and never returned, logged or echoed (422 answers drop the rejected input); owner or admin only |
 | Tests | cross-project tests for knowledge, conversations and sessions, tools, store connections (a token sealed for one project cannot be opened as another), roles, the database shape (every project table has a non-null `project_id` with a foreign key) and every record a chat leaves behind (`test_tenant_isolation.py`) |
 
-**Gaps:** no Row-Level Security (adopted for Phase 10, D-081); the live two-store demo through the chat is not done yet
+**Gaps:** Row-Level Security built (D-086) but not yet exercised against a production-style login; the live two-store demo through the chat is not done yet
 (task 6.15, waiting for a second dev store); the "who is the caller" part is a development header until Phase 7 (see
 sections 4 and 11).
 
@@ -91,6 +91,7 @@ which would send customer conversations to an outside service (D-043). A free-ti
 - The contact is replaced with `[redacted]` in every stored tool-run record, including malformed and refused calls. Order results contain no email, phone, address, name or payment data.
 - Not done yet: real-store check, field-name verification, alerts on repeated guessing.
 - BigCommerce (step 6): one API account token, sealed like the others. The store hash is validated (3-20 lowercase letters or digits, also a database check) before it is ever put in a URL, so requests can only reach `api.bigcommerce.com/stores/<hash>/`. Order, cart and product ids must be digits or UUIDs or are never sent. Redirects are refused, answers are size-capped, the store's error text never reaches the customer. Merchants should grant read-only Products, Orders and Information, and Carts modify, nothing more.
+- Production gate (Phase 10 step 1): outside development the backend will not start with a missing or weak key, a free AI key, localhost or http origins, switched-off limits, third-party tracing, or a superuser database role. Logs carry a request id, the route template and never query strings, headers, bodies or message text; settings errors never print the values.
 - Magento (step 7): the merchant types the address our server calls, so it is a request-forgery risk and is guarded in layers: plain public host name only (code and database check), https and port 443 only, the name resolved before EVERY request with any non-public answer refusing the store, the request sent to the checked address (name only in Host and TLS check, so no rebinding window), redirects refused, size cap, fixed error texts. Order and SKU values are validated before they reach a URL. Integration role: Products, Orders, Shipments view and store configuration read only.
 - Actions (D-085): the assistant can only propose. Confirming needs the widget button (separate endpoint, session token, same session and project, else 404). The row is moved on atomically, revalidated against the store, fingerprinted, read back, and keeps a history. No action moves money; the first only asks the store's team to review a return.
 
@@ -152,7 +153,7 @@ result in the database; both can contain customer words and product data.
 | No real login: roles are built and tested, but the caller is a development-only header | Phase 7 |
 | Sessions are anonymous: no link to a store customer account, so no order data (Phase 9); no rate limits | Phase 9, tasks 8.11, 10.8 |
 | Rate limits are per session and project only, not per IP address, and no bot or captcha protection | production proxy (task 10.8) |
-| No Row-Level Security (spiked; decided in D-081) | Phase 10, task 10.3 |
+| Row-Level Security built (D-086); production must log in AS chatbot_app (operator sets its password) | Phase 10, task 10.10 |
 | No end-to-end two-project isolation demo | task 6.15 |
 | Message text may contain personal data; no redaction and no retention or deletion policy | before real customers (Phase 10) |
 | Secrets are in a local `.env`, not a secret manager | Phase 10 (task 10.4) |
@@ -169,3 +170,12 @@ result in the database; both can contain customer words and product data.
    tasks 9.11 to 9.16).
 4. New secrets go only in ignored files or the secret manager, and are checked by fingerprint, never printed.
 5. New uploaded or retrieved text is untrusted data.
+
+## Dependency audit (2026-12-18, Phase 10 step 3)
+
+Run with `pip-audit` against the locked backend packages (221) and `npm audit` for the frontend. Sent: package names and versions only.
+
+| Result | Detail | Decision |
+|---|---|---|
+| Backend: 4 advisories, all in `orjson` 3.13.0 (PYSEC-2026-4403 to 4406: memory handling in `dumps` and `loads`) | `orjson` is pulled in by `langsmith` and `langgraph-sdk`; our code never imports it. 3.13.0 is the newest release and no fixed version is published yet. Tracing is refused by the start-up gate, and the remote LangGraph client is not used, so no attacker-supplied JSON reaches `orjson.loads` | Accepted for now. Re-run the audit before launch and in CI (step 5); upgrade as soon as a fix exists |
+| Frontend: 0 vulnerabilities in production packages; 1 low (minimatch, inside typescript-eslint, a development tool only) | Never shipped to users | Left; `npm audit fix` can clear it later |

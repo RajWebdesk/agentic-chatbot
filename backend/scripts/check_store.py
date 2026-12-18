@@ -15,6 +15,7 @@ import argparse
 import sys
 import uuid
 
+from app import rls
 from app.commerce.adapter import CommerceAdapter, CommerceError
 from app.commerce.models import SearchCriteria
 from app.commerce.shopify.adapter import ShopifyCommerceAdapter
@@ -100,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Cannot start: {error}")
         return 2
     with SessionLocal() as db:
+        rls.use(db, project_id=args.project_id)
         try:
             credentials = load_store_credentials(db, cipher, project_id=args.project_id)
         except SecretsError as error:

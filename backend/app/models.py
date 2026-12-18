@@ -214,6 +214,7 @@ class VisitorSession(Base):
         UniqueConstraint("id", "project_id", name="uq_visitor_sessions_id_project"),
         CheckConstraint("expires_at > created_at", name="ck_visitor_sessions_expiry"),
         Index("ix_visitor_sessions_project", "project_id"),
+        Index("ix_visitor_sessions_client", "project_id", "client_hash", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
@@ -223,6 +224,8 @@ class VisitorSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # A keyed one-way label of the visitor's network address (never the address; app/client_address.py), for per-address limits.
+    client_hash: Mapped[str | None] = mapped_column(String(64))
 
 
 class Conversation(Base):

@@ -31,7 +31,9 @@ services:
   #   docker compose run --rm backend python -m alembic upgrade head
   backend:
     profiles: ["app"]
-    build: ./backend
+    build:
+      context: ./backend
+      target: development
     container_name: agentic-chatbot-backend
     depends_on:
       db:

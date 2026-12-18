@@ -8,6 +8,7 @@ Two files are read (the second one wins if a value appears in both):
   2. `backend/.env`           (backend-only overrides)
 """
 
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -27,12 +28,20 @@ class Settings(BaseSettings):
     # The dashboard runs on port 3000 during development.
     cors_origins: list[str] = ["http://localhost:3000"]
 
+    # "text" is easier to read on a development console; "json" (one structured line per event, with the request id) is
+    # required outside development by the start-up gate (app/startup_checks.py).
+    log_format: Literal["text", "json"] = "text"
+
     # Database. The user, password and name match docker-compose.yml.
     postgres_user: str = "chatbot"
     postgres_password: str  # required: no default, so a missing password fails loudly
     postgres_db: str = "chatbot"
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5432
+    # Development and tests only: after connecting, switch to this limited database role (`SET ROLE`), so Row-Level Security
+    # applies even though the login is the owner. In production leave it unset and log in AS the limited role (the start-up
+    # gate refuses a role switch and a superuser). Created by migration 0017 as `chatbot_app`.
+    database_set_role: str | None = None
 
     # AI. "fake" gives canned replies (no network, no cost) and is the default.
     # "openai" calls the real OpenAI API and needs a key and a model name.
@@ -80,12 +89,31 @@ class Settings(BaseSettings):
     # A visitor session ends after this many days WITHOUT use (each use pushes the end date forward).
     session_lifetime_days: int = Field(default=30, ge=1, le=365)
 
+    # How long visitor data is kept before the clean-up (scripts/data_retention.py) removes it. 0 = keep forever. See app/retention.py.
+    retention_conversation_days: int = Field(default=90, ge=0)
+    retention_tool_record_days: int = Field(default=30, ge=0)
+    retention_session_days: int = Field(default=30, ge=0)
+
     # Abuse and cost limits for the public chat (Phase 8, task 8.11, D-084). Counted from the database (the application keeps
     # no memory between requests). 0 turns a limit off. They answer 429 "slow down", never silently drop a message.
     limit_messages_per_session_minute: int = Field(default=6, ge=0)
     limit_messages_per_session_day: int = Field(default=150, ge=0)
     limit_messages_per_project_day: int = Field(default=2000, ge=0)  # caps what one website can spend on the AI per day
     limit_new_sessions_per_project_hour: int = Field(default=120, ge=0)  # stops a script minting endless sessions
+    # AI spend ceilings (Phase 10, step 4; D-088): tokens used in the last 24 hours, per project and for everything. When one is
+    # reached the assistant answers 429 "try again later" instead of calling the AI. The defaults are placeholders until the owner
+    # sets the monthly spend cap (owner question 10): set them from your price per million tokens. 0 = off.
+    limit_ai_tokens_per_project_day: int = Field(default=5_000_000, ge=0)
+    limit_ai_tokens_total_day: int = Field(default=20_000_000, ge=0)
+    # The same for estimated cost in millionths of a US dollar (1_000_000 = $1); needs the AI price settings. Off by default.
+    limit_ai_cost_micros_total_day: int = Field(default=0, ge=0)
+    # Per network address (Phase 10, step 3): counted per project from a keyed hash of the address, never the address itself.
+    # Generous on purpose: an office or a mobile network shares one address. 0 = off.
+    limit_new_sessions_per_address_hour: int = Field(default=15, ge=0)
+    limit_messages_per_address_day: int = Field(default=400, ge=0)
+    # How many proxies sit in front of the backend (they each append to X-Forwarded-For). 0 = ignore the header and use the
+    # direct peer. A wrong value makes every visitor look like the proxy, or lets a caller choose their own address.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
 
     # Guessing limits for order lookups (Phase 9, D-085): a wrong order number or contact counts as a failed try. 0 = off.
     limit_order_failures_per_session_hour: int = Field(default=5, ge=0)
@@ -151,6 +179,9 @@ class Settings(BaseSettings):
     # Where original uploaded files are kept (Git-ignored: `uploads/`). Phase 10 can swap this
     # for cloud storage behind the same small interface.
     knowledge_storage_dir: Path = BACKEND_DIR / "uploads" / "knowledge"
+    # Say so when that folder is on storage that survives a restart or a new deployment (a mounted volume). A container's own disk
+    # does not, and a lost original file is lost for good. Outside development the start-up gate refuses to run unless this is true.
+    knowledge_storage_is_durable: bool = False
     # Serve a project's uploaded documents. Tests turn this off so they never depend on
     # whatever documents your development database holds.
     knowledge_use_uploaded_documents: bool = True
@@ -171,6 +202,8 @@ class Settings(BaseSettings):
         env_file=(ROOT_DIR / ".env", BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        # A settings error must never print the settings it was given: they include keys and passwords.
+        hide_input_in_errors=True,
     )
 
     @field_validator(
@@ -182,6 +215,7 @@ class Settings(BaseSettings):
         "clerk_issuer",
         "clerk_jwks_url",
         "knowledge_embedding_model",
+        "database_set_role",
         "ai_temperature",
         "ai_top_p",
         "ai_input_price_per_million_tokens",
@@ -193,6 +227,14 @@ class Settings(BaseSettings):
         """A line such as `AI_REASONING_EFFORT=` in a .env file means 'not set'."""
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("database_set_role")
+    @classmethod
+    def _role_name_is_plain(cls, value: str | None) -> str | None:
+        """The role name is put into a SQL statement, so only a plain lower-case identifier is accepted."""
+        if value is not None and not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", value):
+            raise ValueError("DATABASE_SET_ROLE must be a plain lower-case database role name")
         return value
 
     @property

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.commerce.contact import normalize_order_number
 from app.config import settings
+from app import rls
 from app.models import OrderLookupAttempt, VerifiedOrder
 
 TOO_MANY = (
@@ -68,6 +69,8 @@ class AttemptLog:
             return db.scalar(query) or 0
 
         with self._scope() as db:
+
+            rls.use(db, project_id=project_id)
             if (limit := settings.limit_order_failures_per_session_hour) and count(db, failed_only=True, session_only=True) >= limit:
                 raise OrderLookupLimitedError(TOO_MANY)
             if (limit := settings.limit_order_attempts_per_session_hour) and count(db, failed_only=False, session_only=True) >= limit:
@@ -77,6 +80,7 @@ class AttemptLog:
 
     def record(self, project_id: uuid.UUID, session_id: uuid.UUID, order_number: str, ok: bool) -> None:
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             db.add(OrderLookupAttempt(project_id=project_id, session_id=session_id, order_hash=order_hash(project_id, order_number), ok=ok))
             db.flush()
 
@@ -93,6 +97,7 @@ class VerifiedOrders:
 
         number = normalize_order_number(order_number)
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             statement = insert(VerifiedOrder).values(session_id=session_id, project_id=project_id, order_number=number)
             db.execute(
                 statement.on_conflict_do_update(
@@ -105,6 +110,7 @@ class VerifiedOrders:
     def is_verified(self, project_id: uuid.UUID, session_id: uuid.UUID, order_number: str) -> bool:
         since = datetime.now(timezone.utc) - timedelta(minutes=settings.order_verified_minutes)
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             found = db.scalar(
                 select(VerifiedOrder.session_id).where(
                     VerifiedOrder.project_id == project_id,

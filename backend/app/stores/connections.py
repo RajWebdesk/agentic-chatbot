@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import rls
 from app.models import SHOPIFY_DOMAIN_PATTERN, StoreConnection
 from app.security.crypto import TokenCipher
 
@@ -167,6 +168,7 @@ def project_has_connected_store(
     from app.db import SessionLocal  # imported here to keep this module free of a hard database dependency
 
     with (session_factory or SessionLocal)() as db:
+        rls.use(db, project_id=project_id)
         found = db.scalar(
             select(StoreConnection.id).where(
                 StoreConnection.project_id == project_id, StoreConnection.status == "active"

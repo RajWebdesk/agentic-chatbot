@@ -25,7 +25,7 @@ from app.deps import allowed_in_project
 from app.knowledge.documents import DocumentError
 from app.knowledge.embeddings import EmbeddingService, get_embedding_service
 from app.knowledge.service import delete_document, ingest_document, list_documents
-from app.knowledge.storage import LocalFileStorage
+from app.knowledge.storage import FileStorage, LocalFileStorage
 from app.schemas import KnowledgeDocumentList, KnowledgeDocumentOut
 from app.validators import reject_nul
 
@@ -40,7 +40,7 @@ DOCUMENT_NOT_FOUND = HTTPException(status_code=404, detail="Document not found")
 _STATUS_FOR_CODE = {"too_large": 413, "duplicate": 409, "unsupported_type": 415}
 
 
-def get_storage() -> LocalFileStorage:
+def get_storage() -> FileStorage:
     return LocalFileStorage(settings.knowledge_storage_dir)
 
 
@@ -74,7 +74,7 @@ async def upload_document(
     db: Session = Depends(get_db),
     project_id: uuid.UUID = Depends(allowed_in_project(Permission.MANAGE_KNOWLEDGE)),
     embedder: EmbeddingService = Depends(get_embedding_service),
-    storage: LocalFileStorage = Depends(get_storage),
+    storage: FileStorage = Depends(get_storage),
 ) -> KnowledgeDocumentOut:
     """Add one document: check it, read its text, split, embed and save it (all or nothing)."""
     try:
@@ -112,7 +112,7 @@ def remove_document(
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
     project_id: uuid.UUID = Depends(allowed_in_project(Permission.MANAGE_KNOWLEDGE)),
-    storage: LocalFileStorage = Depends(get_storage),
+    storage: FileStorage = Depends(get_storage),
 ) -> Response:
     if not delete_document(db, project_id=project_id, document_id=document_id, storage=storage):
         raise DOCUMENT_NOT_FOUND

@@ -30,6 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.access import AccessError, Permission, authorize, forbidden, role_allows
+from app import rls
 from app.db import get_db
 from app.deps import get_current_user_id
 from app.invites import cancel_invite, create_invite, list_invites
@@ -95,6 +96,7 @@ def _allowed(db: Session, project_id: uuid.UUID, user_id: uuid.UUID, permission:
         role = authorize(db, project_id, user_id, permission)
     except AccessError as exc:
         raise _denied(exc) from exc
+    rls.use(db, project_id=project_id)  # allowed in: the database now shows this project's rows to this request
     project = db.get(Project, project_id)
     if project is None:  # a member of a project that no longer exists: same answer as "not a member"
         raise HTTPException(status_code=404, detail="Project not found")

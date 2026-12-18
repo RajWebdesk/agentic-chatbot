@@ -18,6 +18,7 @@ import httpx2
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import rls
 from app.commerce.adapter import (
     Capability,
     CommerceAdapter,
@@ -78,6 +79,7 @@ def project_store_has_carts(project_id: uuid.UUID) -> bool:
 
 def _connected_store(project_id, session_factory, cipher_factory, http_client) -> CommerceAdapter | None:
     with session_factory() as db:
+        rls.use(db, project_id=project_id)
         has_connection = db.scalar(
             select(StoreConnection.id).where(
                 StoreConnection.project_id == project_id, StoreConnection.status == "active"

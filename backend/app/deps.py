@@ -5,11 +5,13 @@ import uuid
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
+from app import rls
 from app.access import AccessError, Permission, authorize
 from app.auth import SIGN_IN_AGAIN, AuthError, user_for_claims, verify_token
 from app.config import settings
 from app.db import get_db
 from app.invites import accept_invites
+from app.logging_setup import bind_project
 from app.project_context import ProjectContext, load_project_context
 from app.sessions import ResolvedSession, SessionError, resolve_session
 
@@ -60,6 +62,7 @@ def get_current_user_id(
         try:
             claims = verify_token(token.strip())
             user = user_for_claims(db, claims)
+            rls.use(db, user_id=user.id, user_email=user.email if claims.email_verified else None)
             if accept_invites(db, user, email_verified=claims.email_verified):
                 db.commit()  # the person has just joined one or more projects
             return user.id
@@ -67,7 +70,9 @@ def get_current_user_id(
             raise HTTPException(status_code=exc.status, detail=exc.message) from exc
     if x_dev_user_id and settings.environment == "development":
         try:
-            return uuid.UUID(x_dev_user_id)
+            dev_user = uuid.UUID(x_dev_user_id)
+            rls.use(db, user_id=dev_user)
+            return dev_user
         except ValueError:
             raise HTTPException(status_code=401, detail="X-Dev-User-Id must be a UUID.") from None
     raise HTTPException(status_code=401, detail="Sign in to continue.")
@@ -85,6 +90,8 @@ def allowed_in_project(permission: Permission):
             authorize(db, project_id, user_id, permission)
         except AccessError as error:
             raise HTTPException(status_code=error.status, detail=error.message) from None
+        rls.use(db, project_id=project_id)  # the database now shows this project's rows to this request, and nothing else
+        bind_project(project_id)  # only after the caller was allowed in: a refused request is not tied to the project in the logs
         return project_id
 
     return check

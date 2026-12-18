@@ -18,11 +18,12 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import rls
 from app.config import settings
 from app.knowledge.chunking import chunk_text
 from app.knowledge.documents import DocumentError, extract_text, validate_upload
 from app.knowledge.embeddings import EmbeddingService
-from app.knowledge.storage import LocalFileStorage
+from app.knowledge.storage import FileStorage
 from app.models import KnowledgeChunk, KnowledgeDocument
 
 logger = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ def ingest_document(
     filename: str | None,
     data: bytes,
     embedder: EmbeddingService,
-    storage: LocalFileStorage,
+    storage: FileStorage,
 ) -> KnowledgeDocument:
     """Validate, read, split, embed and save one uploaded file. Raises DocumentError if unusable
     (and the AI errors from the embedder if the provider fails). Commits on success."""
@@ -122,7 +123,7 @@ def list_documents(db: Session, *, project_id: uuid.UUID) -> list[KnowledgeDocum
 
 
 def delete_document(
-    db: Session, *, project_id: uuid.UUID, document_id: uuid.UUID, storage: LocalFileStorage
+    db: Session, *, project_id: uuid.UUID, document_id: uuid.UUID, storage: FileStorage
 ) -> bool:
     """Delete one of THIS project's documents (its pieces go with it). False if there is none."""
     document = db.scalar(
@@ -146,6 +147,7 @@ def project_has_documents(project_id: uuid.UUID, session_factory=None) -> bool:
     from app.db import SessionLocal  # imported here to keep this module free of a hard database dependency
 
     with (session_factory or SessionLocal)() as db:
+        rls.use(db, project_id=project_id)
         return (
             db.scalar(
                 select(KnowledgeDocument.id)

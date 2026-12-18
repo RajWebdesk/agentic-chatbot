@@ -153,3 +153,87 @@ def test_a_refusal_for_the_wrong_project_leaks_nothing(client, db, monkeypatch):
     body = say(client, headers).json()
     assert set(body) == {"detail"} and str(project.id) not in str(body)
     assert uuid.UUID(int=0) != project.id
+
+
+# ---------------------------------------------------------------- AI spend ceilings (Phase 10, step 4; D-088)
+
+
+def add_usage(db, project_id, tokens, age=timedelta(minutes=5)):
+    from app.models import UsageRecord
+
+    conversation = Conversation(project_id=project_id)
+    db.add(conversation)
+    db.flush()
+    message = Message(conversation_id=conversation.id, project_id=project_id, role="assistant", content="x")
+    db.add(message)
+    db.flush()
+    db.add(UsageRecord(project_id=project_id, conversation_id=conversation.id, message_id=message.id, provider="fake", model="m",
+                       model_calls=1, input_tokens=tokens, output_tokens=0, tool_calls=0, latency_ms=1, guard="off",
+                       created_at=datetime.now(timezone.utc) - age, estimated_cost_micros=tokens))
+    db.commit()
+
+
+@pytest.mark.no_auto_session
+def test_a_project_over_its_daily_ai_budget_is_told_to_wait_and_the_ai_is_not_called(client, db, monkeypatch):
+    monkeypatch.setattr(settings, "limit_ai_tokens_per_project_day", 1000)
+    project, other = create_project(db, "Budget Shop"), create_project(db, "Quiet Shop")
+    add_usage(db, project.id, 1000)
+    _, headers = visitor(db, project.id)
+    _, other_headers = visitor(db, other.id)
+    refused = say(client, headers)
+    assert refused.status_code == 429 and refused.json()["detail"] == BUSY_TODAY
+    assert say(client, other_headers).status_code == 200  # another project is unaffected
+
+
+@pytest.mark.no_auto_session
+def test_old_usage_does_not_count_against_todays_budget(client, db, monkeypatch):
+    monkeypatch.setattr(settings, "limit_ai_tokens_per_project_day", 1000)
+    project = create_project(db, "Yesterday Shop")
+    add_usage(db, project.id, 5000, age=timedelta(days=2))
+    _, headers = visitor(db, project.id)
+    assert say(client, headers).status_code == 200
+
+
+@pytest.mark.no_auto_session
+def test_the_platform_total_stops_every_project(client, db, monkeypatch):
+    from sqlalchemy import text
+
+    before = db.execute(text("SELECT tokens FROM app_ai_usage_since(now() - interval '1 day')")).scalar_one()
+    monkeypatch.setattr(settings, "limit_ai_tokens_total_day", before + 1000)
+    a, b = create_project(db, "Total A"), create_project(db, "Total B")
+    add_usage(db, a.id, 600)
+    _, headers_b = visitor(db, b.id)
+    assert say(client, headers_b).status_code == 200  # 600 of the 1000 headroom used
+    add_usage(db, a.id, 600)
+    refused = say(client, headers_b)
+    assert refused.status_code == 429 and refused.json()["detail"] == BUSY_TODAY  # b is refused because of a's use
+
+
+@pytest.mark.no_auto_session
+def test_a_cost_ceiling_works_too_and_zero_means_off(client, db, monkeypatch):
+    from sqlalchemy import text
+
+    before = db.execute(text("SELECT cost_micros FROM app_ai_usage_since(now() - interval '1 day')")).scalar_one()
+    project = create_project(db, "Cost Shop")
+    add_usage(db, project.id, 500)
+    _, headers = visitor(db, project.id)
+    monkeypatch.setattr(settings, "limit_ai_cost_micros_total_day", before + 400)
+    assert say(client, headers).status_code == 429
+    monkeypatch.setattr(settings, "limit_ai_cost_micros_total_day", 0)
+    assert say(client, headers).status_code == 200
+
+
+def test_the_total_function_returns_only_totals_and_only_the_app_role_may_run_it(db):
+    from sqlalchemy import text
+
+    project = create_project(db, "Function Shop")
+    add_usage(db, project.id, 777)
+    row = db.execute(text("SELECT * FROM app_ai_usage_since(now() - interval '1 day')")).one()
+    assert list(row._mapping) == ["tokens", "cost_micros"]
+    assert db.execute(text("SELECT has_function_privilege('public', 'app_ai_usage_since(timestamptz)', 'EXECUTE')")).scalar_one() is False
+    assert db.execute(text("SELECT has_function_privilege('chatbot_app', 'app_ai_usage_since(timestamptz)', 'EXECUTE')")).scalar_one() is True
+    db.info.pop("rls_context", None)  # forget the project create_project just set
+    db.execute(text("SELECT set_config('app.project_id', '', true)"))
+    db.execute(text("SET LOCAL ROLE chatbot_app"))
+    assert db.execute(text("SELECT count(*) FROM usage_records")).scalar_one() == 0  # no project context: the table shows nothing
+    assert db.execute(text("SELECT tokens FROM app_ai_usage_since(now() - interval '1 day')")).scalar_one() >= 777  # but the total counts all

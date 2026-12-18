@@ -225,13 +225,13 @@ Part C - Sensitive actions and safeguards
 
 - [ ] 10.1 Deploy frontend
 - [ ] 10.2 Deploy backend
-- [ ] 10.3 Provision and configure production database (includes the Row-Level Security rollout, D-081: second non-superuser app role, a policy on every project table, project set per transaction, tests under that role)
+- [ ] 10.3 Provision and configure production database (RLS part DONE, D-086, migration 0017; hosting and login for the app role remain) (includes the Row-Level Security rollout, D-081: second non-superuser app role, a policy on every project table, project set per transaction, tests under that role)
 - [ ] 10.4 Configure secrets securely
 - [ ] 10.5 Configure domain and HTTPS
 - [ ] 10.6 Set up monitoring and health checks
 - [ ] 10.7 Set up error tracking and structured logs
 - [ ] 10.8 Implement rate limits and abuse protection
-- [ ] 10.9 Review authentication, authorization and access policies
+- [ ] 10.9 Review authentication, authorization and access policies (DONE except the Clerk claims re-review; audit run, orjson advisories accepted: D-087, docs/ACCESS_REVIEW.md)
 - [ ] 10.10 Run tenant-isolation and security tests
 - [ ] 10.11 Test failure/recovery scenarios
 - [ ] 10.12 Test performance and load

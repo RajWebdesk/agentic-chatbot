@@ -33,6 +33,7 @@ from dotenv import dotenv_values
 
 from sqlalchemy.orm import Session
 
+from app import rls
 from app.db import SessionLocal
 from app.models import DEFAULT_PROJECT_ID
 from app.security.crypto import SecretsError, TokenCipher, get_token_cipher
@@ -158,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         with SessionLocal() as db:
+            rls.use(db, project_id=args.project_id)
             if args.admin_token:
                 token = getpass.getpass("Paste the Admin API token, read_orders scope ONLY (input is hidden): ").strip()
                 save_admin_token(db, cipher, project_id=args.project_id, token=token)

@@ -16,6 +16,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app import rls
 from app.models import SupportRequest
 
 MAX_REASON_CHARS = 500
@@ -44,6 +45,7 @@ class SupportService:
         text = reason.strip()[:MAX_REASON_CHARS]
         since = datetime.now(timezone.utc) - timedelta(hours=1)
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             recent = db.scalars(
                 select(SupportRequest)
                 .where(SupportRequest.project_id == project_id, SupportRequest.session_id == session_id, SupportRequest.created_at >= since)
@@ -69,4 +71,5 @@ class SupportService:
 
     def count_open(self, project_id: uuid.UUID) -> int:
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             return db.scalar(select(func.count()).select_from(SupportRequest).where(SupportRequest.project_id == project_id, SupportRequest.status == "open")) or 0

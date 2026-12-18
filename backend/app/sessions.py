@@ -23,8 +23,10 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import rls
 from app.config import settings
 from app.limits import check_session_allowed
+from app.logging_setup import bind_project
 from app.models import Project, ProjectOrigin, VisitorSession
 from app.projects import ProjectError, normalize_origin
 
@@ -106,12 +108,13 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def create_session(db: Session, project_id: uuid.UUID, origin: str | None) -> tuple[VisitorSession, str]:
+def create_session(db: Session, project_id: uuid.UUID, origin: str | None, client_hash: str | None = None) -> tuple[VisitorSession, str]:
     """A new session for the project, and its token. Does not check origins: `open_session` does that."""
     now = _now()
     row = VisitorSession(
         project_id=project_id,
         origin=origin,
+        client_hash=client_hash,
         created_at=now,
         last_seen_at=now,
         expires_at=now + timedelta(days=settings.session_lifetime_days),
@@ -121,7 +124,7 @@ def create_session(db: Session, project_id: uuid.UUID, origin: str | None) -> tu
     return row, make_token(row.id, project_id)
 
 
-def open_session(db: Session, widget_id: str | None, origin_header: str | None) -> tuple[VisitorSession, str]:
+def open_session(db: Session, widget_id: str | None, origin_header: str | None, client_hash: str | None = None) -> tuple[VisitorSession, str]:
     """Start a session for the widget's project, if the widget id is known and the website is allowed.
 
     An unknown widget id and a website that is not allowed get the SAME answer, so neither can be probed.
@@ -129,7 +132,10 @@ def open_session(db: Session, widget_id: str | None, origin_header: str | None) 
     _signing_key()  # refuse early, before anything is written, when sessions cannot be signed
     if not widget_id or len(widget_id) > 64 or not origin_header:
         raise NOT_ALLOWED
+    rls.use(db, widget_id=widget_id)  # lets the database show the ONE project this widget id names
     project = db.scalar(select(Project).where(Project.public_widget_id == widget_id))
+    if project is not None:
+        rls.use(db, project_id=project.id, widget_id=None)
     try:
         origin = normalize_origin(origin_header)
     except ProjectError:
@@ -143,8 +149,8 @@ def open_session(db: Session, widget_id: str | None, origin_header: str | None) 
         raise NOT_ALLOWED
     if project.status != "active":
         raise UNAVAILABLE
-    check_session_allowed(db, project.id)  # 429 when this project opens sessions too fast (D-084)
-    return create_session(db, project.id, origin)
+    check_session_allowed(db, project.id, client_hash)  # 429 when this project, or this address, opens sessions too fast (D-084)
+    return create_session(db, project.id, origin, client_hash)
 
 
 def resolve_session(db: Session, token: str | None) -> ResolvedSession:
@@ -152,7 +158,8 @@ def resolve_session(db: Session, token: str | None) -> ResolvedSession:
     if not token:
         _signing_key()
         raise SESSION_ENDED
-    session_id, project_id = read_token(token)
+    session_id, project_id = read_token(token)  # signature checked: the project id inside is ours, not the caller's
+    rls.use(db, project_id=project_id)
     # Both ids must match ONE row: a token cannot be re-pointed at another project.
     row = db.scalar(
         select(VisitorSession).where(VisitorSession.id == session_id, VisitorSession.project_id == project_id)
@@ -167,4 +174,5 @@ def resolve_session(db: Session, token: str | None) -> ResolvedSession:
         row.last_seen_at = now
         row.expires_at = now + timedelta(days=settings.session_lifetime_days)
         db.commit()  # keep the extension: the chat endpoint later rolls back its read-only work
+    bind_project(project_id)
     return ResolvedSession(project_id=project_id, session_id=session_id)

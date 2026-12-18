@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
@@ -16,6 +16,16 @@ engine = create_engine(
     pool_pre_ping=True,
     connect_args={"connect_timeout": 5},
 )
+
+if settings.database_set_role:
+
+    @event.listens_for(engine, "connect")
+    def _switch_to_limited_role(dbapi_connection, _record) -> None:
+        """Every new connection works as the limited role, so Row-Level Security applies to it (development and tests)."""
+        with dbapi_connection.cursor() as cursor:
+            cursor.execute(f'SET ROLE "{settings.database_set_role}"')  # name checked by the settings validator
+        dbapi_connection.commit()
+
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 

@@ -4,6 +4,41 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
+### Added (Phase 10, step 6, preparation: deployment guide)
+- `docs/DEPLOYMENT.md`: host-independent guide (what runs where, database and limited-role login, secrets, settings, deploy and roll back, backups, scheduled jobs) and `backend/.env.production.example` (every production setting, names only). No provider chosen yet; nothing deployed.
+
+### Added (Phase 10, step 5: one check command; D-089)
+- `scripts/check_all.py`: runs secrets scan, frontend types and lint, backend tests, migrations-match-models, frontend build, production image (builds it and proves it refuses to start with no settings), `pip-audit` (accepted orjson advisories listed in the script) and `npm audit`. `--quick`, `--only`, `--list`; logs in `.check_logs/`. Host-independent: a CI service only has to call it.
+- `app/serve.py`: the production start command now checks settings and the database role once, then becomes uvicorn. Before, a bad deployment stayed up "unhealthy" with its workers crash-looping (found by the new image check).
+
+### Added (Phase 10, step 4: storage, retention, spend ceilings; D-088)
+- File storage interface (`FileStorage`) with disk and in-memory adapters and one contract test; the start-up gate refuses production unless `KNOWLEDGE_STORAGE_IS_DURABLE=true` (a mounted volume). A cloud adapter waits for the hosting decision.
+- `app/retention.py` and `scripts/data_retention.py`: clean-up of old visitor data (`RETENTION_*` settings: conversations 90 days, tool records 30, sessions 30; 0 keeps forever; open support requests and unreviewed return requests are never removed), plus `visitor-data` and `delete-project` for a merchant's data on request (shows counts first; `--yes` required; refuses the limited role).
+- Migration 0019: `app_ai_usage_since(since)`, a SECURITY DEFINER function returning only total tokens and cost across all projects. AI ceilings: `LIMIT_AI_TOKENS_PER_PROJECT_DAY` (5M), `LIMIT_AI_TOKENS_TOTAL_DAY` (20M), optional `LIMIT_AI_COST_MICROS_TOTAL_DAY`; reaching one answers 429 before the AI is called and logs `ai ceiling reached`. Defaults are placeholders until the owner sets a monthly cap.
+- Fixed: deleting a project failed if it had knowledge documents (no cascade); `delete_project` removes them first.
+
+### Added (Phase 10, step 3: headers, address limits, access review; D-087)
+- Security headers on every API answer (`app/security/headers.py`: nosniff, frame deny, no referrer, `no-store` on /api, HSTS outside development) and on the dashboard (`frontend/next.config.ts`; only the policy directives that cannot break sign-in).
+- `app/client_address.py`: the caller's address (X-Forwarded-For only when `TRUSTED_PROXY_HOPS` says so, counted from the right) kept only as a keyed hash; IPv6 reduced to its /64.
+- Migration 0018: `visitor_sessions.client_hash` and an index. New limits `LIMIT_NEW_SESSIONS_PER_ADDRESS_HOUR` (15) and `LIMIT_MESSAGES_PER_ADDRESS_DAY` (400), per project; the production gate refuses 0.
+- `tests/test_endpoint_inventory.py` pins every endpoint outside the project matrix; `docs/ACCESS_REVIEW.md` is the written review.
+- Dependency audit run (see docs/SECURITY.md): backend 4 advisories in orjson (transitive, unused by our code, no fix published yet; accepted and tracked), frontend 0 in production packages.
+- Secrets scan of the working tree and all commits: nothing real found (three test files hold obvious fake keys).
+
+### Added (Phase 10, step 2: Row-Level Security; D-086)
+- Migration 0017: database role `chatbot_app` (no login, no superuser, cannot bypass policies, no password in the migration), helper functions, and Row-Level Security with policies on every project table, `projects`, `project_members` and `project_invites`.
+- `app/rls.py`: the project, user, verified email and widget id are set per transaction (`set_config(..., true)`) at every entry point; a missing value shows no rows.
+- `DATABASE_SET_ROLE` makes development and tests switch to the limited role; the start-up gate refuses a superuser, a bypass-RLS role or a switched role in production.
+- `tests/test_row_level_security.py` (18 tests) runs real code paths under the limited role; a guard test fails if a table with a project loses its policy.
+- Fixed: the project dashboard routes did not set the project context (found by the new tests).
+
+### Added (Phase 10, step 1: production gate, image, logs)
+- **Start-up gate** (`app/startup_checks.py`): when ENVIRONMENT is anything but "development" the backend refuses to start unless: the token key is a valid key, the session key has 32+ characters, the database password has 12+, Clerk's issuer is https, CORS lists only https sites (no localhost or `*`), the AI provider is real (Gemini only with `GEMINI_KEY_IS_PAID=true`), response checks are `enforce`, none of the cost and abuse limits is 0, logs are JSON, and no third-party tracing variable (LangSmith) is on. It also checks, at start-up, that the database role is not a superuser and does not bypass row policies (so production cannot start until Row-Level Security step 2 provides that role). Problems are named, never valued.
+- **Request ids and structured logs** (`app/logging_setup.py`): every answer carries `X-Request-Id` (a caller's id is kept only if it is a plain 8-64 character token, so it cannot forge log lines); one JSON log line per request with method, route TEMPLATE, status, time, request id and project id (bound only after access was granted); never the query string, headers or bodies. `LOG_FORMAT=text|json`. The dashboard may read the id (CORS expose header).
+- Outside development the interactive API pages and the schema (`/docs`, `/redoc`, `/openapi.json`) are not served. A settings error no longer prints the values it was given.
+- **Production image**: `docker build --target production ./backend` (the compose file now builds the `development` target explicitly). Code inside the image, no reload, non-root user (uid 10001), read-only code, no tests or `.env` files, health check, no access log (it would include query strings). Verified by running it: refuses with no settings; with good settings it stops only on the superuser database role (as designed); started in development mode it served `/health` and `/health/db`, logged JSON without the query, reported healthy, and could not write to its code.
+- 78 new tests (`test_startup_gate.py`, `test_request_logs.py`); 2018 backend tests pass, 14 skipped. No migration.
+
 ### Added (Phase 9, connection tools; D-085)
 - `scripts/connect_store.py --platform shopify|bigcommerce|magento` (default shopify): `--domain` is the Shopify address, the BigCommerce store hash, or the Magento host name; each platform gets its own hidden prompt and token kind. `--from-env`, `--admin-token` and `--remove-admin-token` stay Shopify only and are refused for the others. `--status` says orders are covered by the one token on BigCommerce and Magento.
 - Dashboard "Store" section: a platform choice (Shopify, BigCommerce, Magento) with the address label, example, token label and the scopes to grant for each; changing the platform clears the typed address and token. The backend already checked every address and token.

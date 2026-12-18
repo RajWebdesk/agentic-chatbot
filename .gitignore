@@ -40,3 +40,6 @@ Thumbs.db
 
 # Evaluation reports (model output for invented test prompts)
 backend/evals/results/
+
+# Output of scripts/check_all.py
+.check_logs/

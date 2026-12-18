@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 from app.commerce.adapter import CommerceAdapter, CommerceError, order_adapter
 from app.commerce.contact import normalize_order_number
 from app.config import settings
+from app import rls
 from app.models import PendingAction
 from app.returns import check_return_eligibility, order_snapshot
 
@@ -115,6 +116,7 @@ class ActionService:
         parameters = {"reason": reason.strip()[:MAX_REASON_CHARS], "order": order_snapshot(order)}
         expires = datetime.now(timezone.utc) + timedelta(minutes=settings.action_confirm_minutes)
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             # One open request per order and session: a repeat replaces nothing, it just returns the open one.
             existing = db.scalar(
                 select(PendingAction).where(
@@ -141,6 +143,7 @@ class ActionService:
         if not ids:
             return []
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             rows = db.scalars(
                 select(PendingAction).where(
                     PendingAction.id.in_(ids), PendingAction.project_id == project_id, PendingAction.session_id == session_id,
@@ -162,6 +165,7 @@ class ActionService:
 
     def cancel(self, project_id: uuid.UUID, session_id: uuid.UUID, action_id: uuid.UUID) -> Outcome:
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             row = self._owned(db, project_id, session_id, action_id, lock=True)
             if row.status == "pending":
                 row.status, row.history = "cancelled", [*row.history, _event("cancelled", "by the customer")]
@@ -176,6 +180,7 @@ class ActionService:
         now = datetime.now(timezone.utc)
         # Step 1, atomic: only ONE caller can move pending -> executing. A double click, a replay or a second tab gets zero rows.
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             moved = db.execute(
                 update(PendingAction)
                 .where(
@@ -205,10 +210,12 @@ class ActionService:
         result = {"recorded": True, "awaiting": "store team review"}
         # Step 4: read the result back before claiming anything.
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             row = self._owned(db, project_id, session_id, action_id, lock=True)
             row.status, row.result = "executed", result
             row.history = [*row.history, _event("executed", "recorded for the store team")]
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             check = self._owned(db, project_id, session_id, action_id, lock=False)
             confirmed = check.status == "executed" and check.result == result
             if not confirmed:
@@ -237,6 +244,7 @@ class ActionService:
 
     def _finish(self, project_id, session_id, action_id, status: str, detail: str, result: dict | None) -> Outcome:
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             row = self._owned(db, project_id, session_id, action_id, lock=True)
             row.status, row.result = status, result
             row.history = [*row.history, _event(status, detail)]

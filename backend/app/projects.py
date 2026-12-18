@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import rls
 from app.models import Project, ProjectMember, ProjectOrigin, ProjectSettings, new_widget_id
 
 # The settings columns a caller may change (project_id and updated_at are never taken from a caller).
@@ -74,7 +75,8 @@ def create_project(db: Session, name: str, **settings_values: object) -> Project
     unknown = set(settings_values) - set(SETTINGS_FIELDS)
     if unknown:
         raise ProjectError("unknown_setting", f"Unknown setting: {sorted(unknown)[0]}")
-    project = Project(name=name)
+    project = Project(id=uuid.uuid4(), name=name)
+    rls.use(db, project_id=project.id)  # the new rows are written inside the new project
     db.add(project)
     db.flush()  # gives the project its id and widget id
     db.add(ProjectSettings(project_id=project.id, **settings_values))

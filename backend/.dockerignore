@@ -1,5 +1,14 @@
-# The image build only needs the two dependency files. Everything else (source code, .env,
-# uploaded documents, the Windows .venv) is mounted at run time or stays out of the image.
+# The development image only needs the two dependency files (the source is mounted at run time). The production image also
+# copies the application code, its migrations and scripts. Everything else stays out of the build context: tests, evals, uploads,
+# any .env file, caches and the Windows .venv.
 *
 !pyproject.toml
 !uv.lock
+!alembic.ini
+!app/
+!migrations/
+!scripts/
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*

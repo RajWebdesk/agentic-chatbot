@@ -1,0 +1,38 @@
+# Access review (Phase 10, step 3; plan task 10.9)
+
+Who may call every endpoint, and which test fails if that changes. Reviewed 2026-12-18 against the code at migration 0018.
+
+Two tests pin the whole list, so nobody can add an endpoint without deciding who may call it:
+`tests/test_dashboard_boundaries.py` (every `/api/projects/{project_id}/...` endpoint, per role, plus "no id crosses a project")
+and `tests/test_endpoint_inventory.py` (everything else).
+
+## Outside a project
+
+| Endpoint | Who may call | How it is enforced |
+|---|---|---|
+| `POST /api/session` | A website that is on a project's allowed list, with that project's widget id | `app/sessions.py`: unknown widget id, unlisted website and missing Origin all get the same 403; suspended project 403; limits per project and per network address (429) |
+| `POST /api/chat`, `GET /api/conversations/{id}/messages`, `POST /api/actions/{id}/confirm`, `/cancel` | The holder of a signed visitor session token | `get_chat_session`: the project and session come from the signed token, never from the request; the conversation must belong to that session; limits per session, project and address |
+| `GET /api/me`, `GET /api/projects`, `POST /api/projects` | Any signed-in dashboard user (their own data only) | `get_current_user_id` (Clerk token verified by the backend); the list shows only the caller's projects |
+| `GET /health`, `GET /health/db` | Anyone | Return no secrets and no data (tested) |
+| `POST /dev/db-test` | Development only | 404 outside development (tested) |
+| `/docs`, `/redoc`, `/openapi.json` | Development only | Not served outside development (start-up wiring, tested) |
+
+## Inside a project (`/api/projects/{project_id}/...`)
+
+Not a member: 404 (same as a missing project). A member without the permission: 403. Roles: owner everything; admin everything
+except suspend and widget-id rotation; staff view and handle requests. The full per-endpoint table is `EXPECTED` in
+`tests/test_dashboard_boundaries.py` and is checked against the application's own route list.
+
+## Layers behind these checks
+
+1. The backend decides the project (token or permission check), never the caller.
+2. Per-project filters and composite foreign keys (a row cannot point at another project's row).
+3. Row-Level Security under the limited database role (D-086): the database itself hides other projects' rows.
+4. Security headers on every answer (`app/security/headers.py`; dashboard headers in `frontend/next.config.ts`).
+
+## Open items
+
+- Clerk claims handling (`email`, `email_verified`, authorized parties) has only been tested with throwaway tokens. Re-review with
+  the real Clerk app (Phase 10 step 8).
+- Whether `staff` may read conversation text is still an owner decision (open since D-080).
+- Per-address limits only work when `TRUSTED_PROXY_HOPS` matches the real number of proxies in front of the backend.

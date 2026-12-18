@@ -1,6 +1,7 @@
 """FastAPI application entry point."""
 
 import logging
+from contextlib import asynccontextmanager
 from datetime import datetime
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -10,32 +11,42 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.db import get_db
+from app.db import engine, get_db
 from app.errors import CatchAllErrorsMiddleware, register_error_handlers
+from app.logging_setup import RequestContextMiddleware
+from app.logging_setup import configure as configure_logging
 from app.models import ConnectionTest
 from app.routers import actions, chat, insights, knowledge, me, projects, requests, session, store
+from app.security.headers import SecurityHeadersMiddleware
+from app.startup_checks import enforce as enforce_safe_settings
+from app.startup_checks import is_development
 from app.widget_cors import WidgetCORSMiddleware
 
 logger = logging.getLogger(__name__)
 
 
-def _configure_app_logging() -> None:
-    """Show our own log lines (tool runs, saved replies, failures) in the server console.
+# Our own log lines (tool runs, saved replies, failures) go to the console: plain text in development, one JSON line per
+# event with the request id elsewhere. Only the "app" loggers are set up, so uvicorn's and libraries' output is unchanged.
+# Our logs hold event names, ids, counts and timings, never customer messages (app/logging_setup.py).
+configure_logging(settings.log_format)
 
-    Only the "app" loggers are set up, so uvicorn's and libraries' output is unchanged.
-    Our logs hold event names, ids, counts and timings, never customer messages.
-    """
-    app_logger = logging.getLogger("app")
-    if not app_logger.handlers:
-        handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
-        app_logger.addHandler(handler)
-    app_logger.setLevel(logging.INFO)
+# Outside development the backend refuses to start with unsafe settings (app/startup_checks.py). Checked here, before the
+# application object exists, so a bad deployment fails at once and loudly instead of on the first customer.
+enforce_safe_settings(settings)
 
 
-_configure_app_logging()
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """The checks that need the database run once at start-up (a no-op in development)."""
+    if not is_development(settings):
+        with engine.connect() as connection:
+            enforce_safe_settings(settings, connection)
+    yield
 
-app = FastAPI(title=settings.app_name)
+
+# The interactive API pages and the schema are a development aid; they are not served to the internet.
+_docs = {} if is_development(settings) else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title=settings.app_name, lifespan=lifespan, **_docs)
 
 # Order matters: the middleware added LAST is the outermost. The catch-all must be added first
 # so it sits INSIDE the CORS layer: its safe 500 answers then carry CORS headers and the browser
@@ -48,10 +59,17 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Content-Type", "Authorization", "X-Widget-Id", "X-Session-Token"],
+    expose_headers=["X-Request-Id"],  # so the dashboard can show the id of a failed request
 )
 
 # Outermost: the three public chat paths may be called from any website (the widget); see app/widget_cors.py.
 app.add_middleware(WidgetCORSMiddleware)
+
+# Security headers on every answer, including a refused preflight (inside the request-id layer, outside everything else).
+app.add_middleware(SecurityHeadersMiddleware, hsts=not is_development(settings))
+
+# Outermost of all: every answer, including a refused preflight and a safe 500, carries a request id and gets one log line.
+app.add_middleware(RequestContextMiddleware)
 
 register_error_handlers(app)
 app.include_router(actions.router)

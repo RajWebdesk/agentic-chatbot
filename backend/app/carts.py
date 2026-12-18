@@ -13,6 +13,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app import rls
 from app.models import VisitorCart
 
 
@@ -31,12 +32,14 @@ class CartStore:
 
     def get(self, project_id: uuid.UUID, session_id: uuid.UUID) -> str | None:
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             return db.scalar(
                 select(VisitorCart.cart_id).where(VisitorCart.project_id == project_id, VisitorCart.session_id == session_id)
             )
 
     def set(self, project_id: uuid.UUID, session_id: uuid.UUID, cart_id: str) -> None:
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             statement = insert(VisitorCart).values(session_id=session_id, project_id=project_id, cart_id=cart_id)
             db.execute(
                 statement.on_conflict_do_update(
@@ -48,4 +51,5 @@ class CartStore:
 
     def clear(self, project_id: uuid.UUID, session_id: uuid.UUID) -> None:
         with self._scope() as db:
+            rls.use(db, project_id=project_id)
             db.execute(delete(VisitorCart).where(VisitorCart.project_id == project_id, VisitorCart.session_id == session_id))

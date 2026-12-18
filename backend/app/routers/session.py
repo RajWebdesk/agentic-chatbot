@@ -11,10 +11,11 @@ only from the widget id and the allowed websites.
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.client_address import client_hash
 from app.db import get_db
 from app.sessions import SessionError, open_session
 
@@ -28,12 +29,13 @@ class SessionOut(BaseModel):
 
 @router.post("/session", response_model=SessionOut, status_code=201)
 def start_session(
+    request: Request,
     x_widget_id: str | None = Header(default=None),
     origin: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> SessionOut:
     try:
-        row, token = open_session(db, x_widget_id, origin)
+        row, token = open_session(db, x_widget_id, origin, client_hash(request))
     except SessionError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
     db.commit()
