@@ -80,6 +80,25 @@ class Settings(BaseSettings):
     # A visitor session ends after this many days WITHOUT use (each use pushes the end date forward).
     session_lifetime_days: int = Field(default=30, ge=1, le=365)
 
+    # Abuse and cost limits for the public chat (Phase 8, task 8.11, D-084). Counted from the database (the application keeps
+    # no memory between requests). 0 turns a limit off. They answer 429 "slow down", never silently drop a message.
+    limit_messages_per_session_minute: int = Field(default=6, ge=0)
+    limit_messages_per_session_day: int = Field(default=150, ge=0)
+    limit_messages_per_project_day: int = Field(default=2000, ge=0)  # caps what one website can spend on the AI per day
+    limit_new_sessions_per_project_hour: int = Field(default=120, ge=0)  # stops a script minting endless sessions
+
+    # Guessing limits for order lookups (Phase 9, D-085): a wrong order number or contact counts as a failed try. 0 = off.
+    limit_order_failures_per_session_hour: int = Field(default=5, ge=0)
+    limit_order_attempts_per_session_hour: int = Field(default=15, ge=0)
+    # Returns (Phase 9): how many days after the order a return may still be requested. A per-project policy comes later;
+    # until then this platform default applies and the assistant is told to point to the store's own written policy.
+    return_window_days: int = Field(default=30, ge=1, le=365)
+    # How long a proposed action waits for the customer's Confirm button, and how long a proven order stays proven.
+    action_confirm_minutes: int = Field(default=10, ge=1, le=120)
+    order_verified_minutes: int = Field(default=60, ge=1, le=1440)
+    limit_support_requests_per_session_hour: int = Field(default=3, ge=0)
+    limit_order_failures_per_project_hour: int = Field(default=100, ge=0)
+
     # Dashboard login with Clerk (Phase 7, D-082). The backend only VERIFIES Clerk's session tokens, which needs no secret:
     # the issuer is your Clerk "Frontend API URL" (for example https://something.clerk.accounts.dev). Leave it empty and
     # every dashboard request that sends a token is answered 503 (fail closed). The signing keys are fetched from

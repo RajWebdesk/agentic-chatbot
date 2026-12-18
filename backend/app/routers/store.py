@@ -11,6 +11,7 @@ It is never returned, logged or sent to the AI. Nothing is saved if the store re
 import logging
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict
@@ -28,7 +29,7 @@ from app.stores.connections import (
     disable_store_connection,
     save_store_connection,
 )
-from app.stores.verify import verify_shopify_store
+from app.stores.verify import verify_bigcommerce_store, verify_magento_store, verify_shopify_store
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +43,9 @@ class StoreIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    shop_domain: str
+    shop_domain: str  # Shopify: the myshopify.com address. BigCommerce: the store hash. Magento: the public host name.
     token: str
+    platform: Literal["shopify", "bigcommerce", "magento"] = "shopify"
 
 
 class StoreOut(BaseModel):
@@ -58,6 +60,16 @@ class StoreOut(BaseModel):
 def get_store_verifier():
     """The function that checks an address and token against the real store. Tests replace it."""
     return verify_shopify_store
+
+
+def get_bigcommerce_verifier():
+    """Like `get_store_verifier`, for BigCommerce. Tests replace it."""
+    return verify_bigcommerce_store
+
+
+def get_magento_verifier():
+    """Like `get_store_verifier`, for Magento. Tests replace it."""
+    return verify_magento_store
 
 
 def _out(connection: StoreConnection | None, shop_name: str | None = None) -> StoreOut:
@@ -91,6 +103,8 @@ def connect_store(
     user_id: uuid.UUID = Depends(get_current_user_id),
     db: Session = Depends(get_db),
     verify=Depends(get_store_verifier),
+    verify_bigcommerce=Depends(get_bigcommerce_verifier),
+    verify_magento=Depends(get_magento_verifier),
 ) -> StoreOut:
     try:
         cipher = get_token_cipher()
@@ -99,9 +113,13 @@ def connect_store(
     try:
         token = body.token.strip()
         domain = body.shop_domain.strip().lower().removeprefix("https://").rstrip("/")
-        shop_name = verify(project_id, domain, token)  # nothing is saved unless the store accepts the token
+        big = body.platform == "bigcommerce"
+        domain = body.shop_domain.strip().lower() if big else domain
+        verifier = {"bigcommerce": verify_bigcommerce, "magento": verify_magento}.get(body.platform, verify)
+        shop_name = verifier(project_id, domain, token)  # nothing is saved unless the store accepts the token
         save_store_connection(
-            db, cipher, project_id=project_id, platform="shopify", shop_domain=domain, token_kind="storefront_private", token=token
+            db, cipher, project_id=project_id, platform=body.platform, shop_domain=domain,
+            token_kind={"shopify": "storefront_private"}.get(body.platform, "api_account" if big else "integration_token"), token=token,
         )
     except StoreAlreadyConnectedError as error:
         db.rollback()

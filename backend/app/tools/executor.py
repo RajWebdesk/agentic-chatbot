@@ -23,6 +23,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.commerce.adapter import (
+    CartRefusedError,
     CommerceError,
     StoreNotConnectedError,
     StoreUnavailableError,
@@ -30,6 +31,7 @@ from app.commerce.adapter import (
 )
 from app.config import settings
 from app.tools.context import ToolContext
+from app.order_verification import OrderLookupLimitedError
 from app.tools.errors import ToolNotFoundError
 from app.tools.registry import ToolRegistry
 from app.tools.schemas import ErrorCode, ToolResult
@@ -42,6 +44,7 @@ _POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="tool")
 _MAX_RECORDED_NAME_CHARS = 100
 _MAX_RECORDED_RAW_ARGUMENT_CHARS = 2000
 _MAX_VALIDATION_MESSAGE_CHARS = 500
+REDACTED = "[redacted]"  # stored instead of arguments that hold a customer's contact details
 
 
 @dataclass(frozen=True)
@@ -133,9 +136,9 @@ def execute_tool(
     arguments, problem = _parse_arguments(raw_arguments)
     raw_text = raw_arguments if isinstance(raw_arguments, str) else None
     if arguments is None:
-        recorded_arguments = (raw_text or "")[:_MAX_RECORDED_RAW_ARGUMENT_CHARS].replace("\x00", "")
+        recorded_arguments = REDACTED if tool.redact else (raw_text or "")[:_MAX_RECORDED_RAW_ARGUMENT_CHARS].replace("\x00", "")
         return finish(ToolResult.failure(ErrorCode.INVALID_ARGUMENTS, problem or "Invalid arguments."))
-    recorded_arguments = clean_for_storage(arguments)
+    recorded_arguments = clean_for_storage(tool.redact(arguments) if tool.redact else arguments)
     try:
         validated = tool.args_model.model_validate(arguments)
     except ValidationError as error:
@@ -148,8 +151,12 @@ def execute_tool(
     except FutureTimeoutError:
         future.cancel()  # stops it only if it has not started; a running tool is left to finish
         return finish(ToolResult.failure(ErrorCode.TIMEOUT, "The lookup took too long."))
+    except OrderLookupLimitedError as error:
+        return finish(ToolResult.failure(ErrorCode.RATE_LIMITED, str(error)))
     except ToolNotFoundError as error:
         return finish(ToolResult.failure(ErrorCode.NOT_FOUND, str(error)))
+    except CartRefusedError as error:
+        return finish(ToolResult.failure(ErrorCode.REFUSED, str(error)))
     except UnsupportedCapabilityError as error:
         return finish(ToolResult.failure(ErrorCode.UNSUPPORTED, str(error)))
     except StoreNotConnectedError:

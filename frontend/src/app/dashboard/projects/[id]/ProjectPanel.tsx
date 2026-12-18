@@ -6,18 +6,23 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { canEdit, canManageProject, type ProjectDetail } from "../../../../lib/dashboardApi";
 import { jsonInit, useDashboardApi } from "../../../../lib/useDashboardApi";
+import AbilitiesSection from "./AbilitiesSection";
 import AiConfigSection from "./AiConfigSection";
 import KnowledgeSection from "./KnowledgeSection";
 import OriginsEditor from "./OriginsEditor";
+import RequestsSection from "./RequestsSection";
 import SettingsForm from "./SettingsForm";
 import StoreSection from "./StoreSection";
 import TeamPanel from "./TeamPanel";
 import UsageSection from "./UsageSection";
+import WidgetSnippet from "./WidgetSnippet";
 
 const SECTIONS: [string, string][] = [
   ["Conversations", "conversations"],
   ["Usage", "usage"],
+  ["Customer requests", "requests"],
   ["Settings", "settings"],
+  ["Assistant abilities", "abilities"],
   ["Allowed websites", "websites"],
   ["AI settings in force", "ai"],
   ["Store connection", "store"],
@@ -110,6 +115,9 @@ export default function ProjectPanel() {
       <h2 id="usage">Usage</h2>
       <UsageSection projectId={project.id} />
 
+      <h2 id="requests">Customer requests</h2>
+      <RequestsSection projectId={project.id} />
+
       <h2 id="settings">Settings</h2>
       <SettingsForm
         key={project.settings.updated_at}
@@ -117,6 +125,16 @@ export default function ProjectPanel() {
         editable={canEdit(role)}
         onSave={(changes) =>
           run(() => api<ProjectDetail>(`/api/projects/${id}/settings`, jsonInit("PATCH", changes)), "Settings saved.")
+        }
+      />
+
+      <h2 id="abilities">Assistant abilities</h2>
+      <AbilitiesSection
+        key={project.settings.updated_at}
+        settings={project.settings}
+        editable={canEdit(role)}
+        onSave={(changes) =>
+          run(() => api<ProjectDetail>(`/api/projects/${id}/settings`, jsonInit("PATCH", changes)), "Abilities saved.")
         }
       />
 
@@ -154,6 +172,7 @@ export default function ProjectPanel() {
       <p>
         Public widget id: <code>{project.public_widget_id}</code> (safe to show; it only works from the websites above).
       </p>
+      <WidgetSnippet widgetId={project.public_widget_id} />
       {canEdit(role) && <button onClick={rename}>Rename project</button>}
       {canManageProject(role) && (
         <p>

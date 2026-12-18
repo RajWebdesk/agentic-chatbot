@@ -9,12 +9,24 @@ real failures are raised too; the executor turns both into safe results.
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from app.commerce.adapter import Capability, require_capability, supports
-from app.commerce.models import SearchCriteria
+from app.commerce.adapter import Capability, CartNotFoundError, cart_reader, cart_writer, order_adapter, require_capability, supports
+from app.actions import ActionError
+from app.returns import check_return_eligibility
+from app.commerce.models import Cart, CartChange, SearchCriteria, format_money
 from app.tools.context import ToolContext
 from app.tools.errors import ToolNotFoundError
 from app.tools.normalize import normalize_size
-from app.tools.schemas import CheckInventoryArgs, CompareProductsArgs, GetProductDetailsArgs, SearchProductsArgs
+from app.tools.schemas import (
+    CheckInventoryArgs,
+    CheckReturnEligibilityArgs,
+    ChangeCartArgs,
+    GetCartArgs,
+    CompareProductsArgs,
+    GetProductDetailsArgs,
+    LookupOrderArgs,
+    RequestReturnArgs,
+    SearchProductsArgs,
+)
 
 
 # A real product can have 100 variants (every size in every colour). Listing them all would
@@ -180,3 +192,187 @@ def compare_products(args: CompareProductsArgs, context: ToolContext) -> dict[st
         notes.append("Some ids do not exist in this store and were left out: say which were not found.")
     data["note"] = " ".join(notes)
     return data
+
+
+NO_MATCH = (
+    "No order was found with those details. Ask the customer to check the order number and the email address or phone "
+    "number used when ordering. Do not say which of the two was wrong, and do not guess."
+)
+REDACTED_CONTACT = "[redacted]"
+
+
+def redact_lookup_order(arguments: dict[str, Any]) -> dict[str, Any]:
+    """What is stored in `tool_calls` for an order lookup: the contact the customer typed is never kept."""
+    return {**arguments, "contact": REDACTED_CONTACT} if "contact" in arguments else dict(arguments)
+
+
+def lookup_order(args: LookupOrderArgs, context: ToolContext) -> dict[str, Any]:
+    """One customer's order, shown only if the order number AND the email or phone on the order both match.
+
+    The visitor session (from the trusted context, never from the AI) is what the guessing limits count against. A wrong
+    number, a wrong contact and an order of another store all give the same NO_MATCH answer.
+    """
+    adapter = order_adapter(context.commerce())
+    if context.session_id is None:
+        raise ToolNotFoundError(NO_MATCH)  # no visitor session: nothing to count tries against, so nothing is looked up
+    attempts = context.order_attempts
+    attempts.check_budget(context.project_id, context.session_id)  # raises OrderLookupLimitedError
+    order = adapter.find_order(args.order_number, args.contact)
+    attempts.record(context.project_id, context.session_id, args.order_number, ok=order is not None)
+    if order is None:
+        raise ToolNotFoundError(NO_MATCH)
+    context.verified.mark(context.project_id, context.session_id, args.order_number)  # proven for this chat; the contact is not kept
+    data = order.model_dump(mode="json")
+    notes = [
+        "Say only what is in this result. The customer's email and phone are deliberately not included: never repeat or "
+        "guess them. Quote the total exactly as total_display."
+    ]
+    if not order.shipments:
+        notes.append("No shipment information is available yet: say so, and do not guess a delivery date.")
+    elif not any(s.estimated_delivery for s in order.shipments):
+        notes.append("The store gave no estimated delivery date: do not give one.")
+    return {"order": data, "note": " ".join(notes)}
+
+
+# --- carts (Phase 9, task 9.8) ---
+
+CART_NOTE = (
+    "This is what the STORE holds now: report these items, quantities and prices, never what was merely asked for, and say "
+    "so if a quantity differs from what the customer wanted. Quote money exactly as shown (unit_price, subtotal). Tax, "
+    "shipping and discounts are worked out at checkout, so do not state a final amount. You cannot take payment or place "
+    "the order: when the customer is ready, give them checkout_url, where they pay on the store's own page. Refer to cart "
+    "lines by their line number."
+)
+
+
+def _cart_for_the_ai(cart: Cart) -> dict[str, Any]:
+    """The cart without the platform's cart id or line ids (they can unlock the cart): lines are numbered instead."""
+    return {
+        "lines": [
+            {
+                "line": number,
+                "product": line.product_title,
+                "variant": line.variant_title,
+                "variant_id": line.variant_id,
+                "quantity": line.quantity,
+                "unit_price": format_money(line.unit_price_minor, cart.currency),
+            }
+            for number, line in enumerate(cart.lines, start=1)
+        ],
+        "total_quantity": cart.total_quantity,
+        "subtotal": cart.subtotal_display,
+        "checkout_url": cart.checkout_url,
+    }
+
+
+def _current_cart(context: ToolContext, reader) -> tuple[str | None, Cart | None]:
+    """The visitor's cart id and the cart the store holds for it. A cart the store no longer has is forgotten."""
+    if context.session_id is None:
+        return None, None
+    cart_id = context.carts.get(context.project_id, context.session_id)
+    if cart_id is None:
+        return None, None
+    cart = reader.get_cart(cart_id)
+    if cart is None:
+        context.carts.clear(context.project_id, context.session_id)
+        return None, None
+    return cart_id, cart
+
+
+def get_cart(args: GetCartArgs, context: ToolContext) -> dict[str, Any]:
+    reader = cart_reader(context.commerce())
+    _, cart = _current_cart(context, reader)
+    if cart is None or not cart.lines:
+        return {"cart": None, "note": "The customer's cart is empty. Offer to add items; use change_cart with op add."}
+    return {"cart": _cart_for_the_ai(cart), "note": CART_NOTE}
+
+
+def change_cart(args: ChangeCartArgs, context: ToolContext) -> dict[str, Any]:
+    """Add, change or remove items in THIS visitor's cart. The cart is chosen by the backend from the visitor session; the
+    AI never names a cart. The store's own answer after the change is what is reported back."""
+    writer = cart_writer(context.commerce())
+    if context.session_id is None:
+        raise ToolNotFoundError("A cart cannot be used in this chat.")
+    cart_id, current = _current_cart(context, writer)
+    lines = current.lines if current else []
+    changes: list[CartChange] = []
+    for item in args.changes:
+        line_id = None
+        if item.op != "add":
+            if item.line is None or item.line > len(lines):
+                raise ToolNotFoundError(
+                    "That cart line does not exist. Call get_cart to see the current lines and use their numbers."
+                    if lines else "The cart is empty, so there is nothing to change. Add an item first."
+                )
+            line_id = lines[item.line - 1].line_id
+        changes.append(CartChange(op=item.op, variant_id=item.variant_id, line_id=line_id, quantity=item.quantity))
+    try:
+        if cart_id is None:
+            if any(change.op != "add" for change in changes):
+                raise ToolNotFoundError("The cart is empty, so there is nothing to change. Add an item first.")
+            cart = writer.create_cart(changes)
+            context.carts.set(context.project_id, context.session_id, cart.id)
+        else:
+            cart = writer.change_cart(cart_id, changes)
+    except CartNotFoundError:
+        context.carts.clear(context.project_id, context.session_id)  # the store dropped it: the next add starts a new cart
+        raise
+    return {"cart": _cart_for_the_ai(cart) if cart.lines else None, "note": CART_NOTE}
+
+
+# --- returns (Phase 9, tasks 9.9 and 9.13) ---
+
+NOT_PROVEN = (
+    "This order has not been verified in this chat. Ask the customer for the order number and the email address or phone "
+    "number used when ordering, then use lookup_order. Never skip this and never guess."
+)
+
+
+def _proven_order(context: ToolContext, order_number: str):
+    """The order, but only if this visitor already proved it is theirs (lookup_order) in this chat."""
+    adapter = order_adapter(context.commerce())
+    if context.session_id is None or not context.verified.is_verified(context.project_id, context.session_id, order_number):
+        raise ToolNotFoundError(NOT_PROVEN)
+    order = adapter.get_order(order_number)
+    if order is None:
+        raise ToolNotFoundError(NO_MATCH)
+    return order
+
+
+def check_return_eligibility_tool(args: CheckReturnEligibilityArgs, context: ToolContext) -> dict[str, Any]:
+    order = _proven_order(context, args.order_number)
+    result = check_return_eligibility(order)
+    return {
+        "order_number": order.number,
+        "eligible_to_request_a_return": result.eligible,
+        "reason_code": result.code,
+        "explanation": result.message,
+        "days_since_order": result.days_since_order,
+        "return_window_days": result.window_days,
+        "note": (
+            "This is a standard check from the order date, not the store's written policy. For conditions (condition of "
+            "the goods, exceptions, who pays shipping) use search_knowledge and quote the store's policy; if they differ, "
+            "the written policy wins and a person reviews every request. You cannot approve, refund or send anything yourself."
+        ),
+    }
+
+
+def request_return(args: RequestReturnArgs, context: ToolContext) -> dict[str, Any]:
+    """PROPOSES a return request. Nothing is sent until the customer presses the Confirm button in the chat window: you have
+    no tool for that, and typing 'yes' does not count."""
+    order = _proven_order(context, args.order_number)
+    try:
+        proposal = context.actions.propose_return(context.project_id, context.session_id, order, args.reason)
+    except ActionError as error:
+        raise ToolNotFoundError(str(error)) from error
+    return {
+        "action_proposed": True,
+        "action_id": str(proposal.action_id),
+        "summary": proposal.summary,
+        "note": (
+            "NOTHING HAS BEEN SENT. A Confirm button is now shown to the customer under your reply. Tell them plainly what "
+            "will be requested (the summary) and that they must press Confirm to send it, or Cancel. Do not say the request "
+            "was made, approved or refunded. If they type 'yes' in the chat, remind them to press the button. The request "
+            "only goes to the store's team for review."
+        ),
+    }

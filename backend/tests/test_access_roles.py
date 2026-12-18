@@ -68,7 +68,7 @@ def team(api):
 def test_the_matrix_owner_all_admin_all_but_project_staff_view_only():
     assert ROLE_PERMISSIONS["owner"] == set(Permission)
     assert ROLE_PERMISSIONS["admin"] == set(Permission) - {Permission.MANAGE_PROJECT}
-    assert ROLE_PERMISSIONS["staff"] == {Permission.VIEW_PROJECT}
+    assert ROLE_PERMISSIONS["staff"] == {Permission.VIEW_PROJECT, Permission.HANDLE_REQUESTS}
     assert not role_allows(None, Permission.VIEW_PROJECT)
     assert not role_allows("nonsense", Permission.VIEW_PROJECT)
 

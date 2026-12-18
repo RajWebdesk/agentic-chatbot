@@ -17,13 +17,18 @@ from app.ai.factory import get_ai_service
 from app.ai.types import ChatMessage
 from app.config import settings
 from app.db import get_db
+from app.limits import check_message_allowed
 from app.ai.model_settings import with_project_sampling
 from app.deps import get_chat_session, get_project_context
 from app.models import Conversation, Message, ToolCall
 from app.project_context import ProjectContext
 from app.sessions import ResolvedSession
-from app.tools.permissions import ALL_TOOL_NAMES
-from app.schemas import ChatRequest, ChatResponse, ConversationMessages, MessageOut, ProductCardOut, ReplyOut
+from app.stores.connections import project_allows_order_lookup
+from app.commerce.factory import project_store_has_carts
+from app.tools.permissions import ALL_TOOL_NAMES, CART_TOOL_NAMES, ORDER_TOOL_NAMES
+from app.actions import ActionService
+from app.support import SupportService
+from app.schemas import ActionOut, ChatRequest, ChatResponse, ConversationMessages, MessageOut, ProductCardOut, ReplyOut
 from app.tools.context import ToolContext
 from app.tools.default_registry import default_registry
 from app.tools.executor import clean_for_storage
@@ -41,8 +46,39 @@ CONVERSATION_NOT_FOUND = HTTPException(status_code=404, detail="Conversation not
 _NOTICE_TEXTS = frozenset({FALLBACK_TEXT, GROUNDING_FALLBACK_TEXT})
 
 
-def _reply_out(info: ReplyInfo) -> ReplyOut:
+def _proposed_action_ids(records: list[ToolRecord]) -> list[uuid.UUID]:
+    """The actions a reply's tool runs PROPOSED (request_return). Only used to look the rows up: what is shown comes from them."""
+    found: list[uuid.UUID] = []
+    for record in records:
+        if record.ok and record.name == "request_return" and isinstance(record.data, dict):
+            try:
+                found.append(uuid.UUID(str(record.data.get("action_id"))))
+            except ValueError:
+                continue
+    return found
+
+
+def _support_request_ids(records: list[ToolRecord]) -> list[uuid.UUID]:
+    found: list[uuid.UUID] = []
+    for record in records:
+        if record.ok and record.name == "request_human_help" and isinstance(record.data, dict):
+            try:
+                found.append(uuid.UUID(str(record.data.get("request_id"))))
+            except ValueError:
+                continue
+    return found
+
+
+def _open_actions(visitor, ids: list[uuid.UUID]) -> dict[uuid.UUID, ActionOut]:
+    return {
+        p.action_id: ActionOut(id=p.action_id, kind=p.kind, summary=p.summary, expires_at=p.expires_at)
+        for p in ActionService().open_actions(visitor.project_id, visitor.session_id, ids)
+    }
+
+
+def _reply_out(info: ReplyInfo, actions: list[ActionOut] | None = None) -> ReplyOut:
     return ReplyOut(
+        actions=actions or [],
         kind=info.kind.value,
         products=[ProductCardOut(**vars(card)) for card in info.products],
         error_code=info.error_code,
@@ -80,6 +116,7 @@ def chat(
     """
     # The project and the visitor come from the signed session (get_chat_session), never from the request.
     project_id = visitor.project_id
+    check_message_allowed(db, project_id, visitor.session_id)  # 429 before any AI cost (D-084)
     conversation_id = body.conversation_id
     history: list[ChatMessage] = []
 
@@ -97,6 +134,9 @@ def chat(
             settings.chat_history_max_chars,
         )
 
+    # Both need the merchant's switch AND the real ability (a cart-capable store; the order-reading token).
+    carts_allowed = visitor.enable_cart_tools and project_store_has_carts(project_id)
+    orders_allowed = visitor.enable_order_tools and project_allows_order_lookup(db, project_id)  # a merchant opts in by adding the order-reading token
     db.rollback()  # ends the read-only transaction so no connection is held during the AI call
 
     # The tool context and the prompt are built here, by the backend, from the resolved project and ITS settings. The
@@ -104,7 +144,10 @@ def chat(
     # use all tools for now (they are read-only); choosing tools per project comes with the dashboard (Phase 7).
     tool_context = ToolContext.for_project(
         project_id,
-        allowed_tools=ALL_TOOL_NAMES,
+        allowed_tools=ALL_TOOL_NAMES
+        | (ORDER_TOOL_NAMES if orders_allowed else frozenset())
+        | (CART_TOOL_NAMES if carts_allowed else frozenset()),
+        session_id=visitor.session_id,
         knowledge_limit=visitor.knowledge_top_k,
         knowledge_min_similarity=visitor.knowledge_similarity_cutoff,
     )
@@ -158,6 +201,15 @@ def chat(
     )
     db.add(assistant_row)
     db.flush()  # gives the reply its id, which the tool records point at
+    proposed = _proposed_action_ids(
+        [ToolRecord(name=e.tool_name, ok=e.result.ok, data=e.result.data) for e in agent.executions]
+    )
+    ActionService().attach_conversation(project_id, visitor.session_id, proposed, conversation_id, db)
+    SupportService().attach_conversation(
+        project_id, visitor.session_id,
+        _support_request_ids([ToolRecord(name=e.tool_name, ok=e.result.ok, data=e.result.data) for e in agent.executions]),
+        conversation_id, db,
+    )
 
     for position, execution in enumerate(agent.executions):
         db.add(
@@ -208,7 +260,8 @@ def chat(
     ]
     notice = agent.guard == "replaced" or agent.text in _NOTICE_TEXTS
     assistant_out = MessageOut.model_validate(assistant_row)
-    assistant_out.reply = _reply_out(build_reply_info(reply_text, records, notice=notice))
+    open_now = _open_actions(visitor, proposed)
+    assistant_out.reply = _reply_out(build_reply_info(reply_text, records, notice=notice), list(open_now.values()))
     return ChatResponse(
         conversation_id=conversation_id,
         user_message=MessageOut.model_validate(user_row),
@@ -245,6 +298,9 @@ def get_messages(
         records_by_message.setdefault(call.message_id, []).append(
             ToolRecord(name=call.tool_name, ok=call.ok, error_code=call.error_code, data=data if isinstance(data, dict) else None)
         )
+    still_open = _open_actions(
+        visitor, [i for records in records_by_message.values() for i in _proposed_action_ids(records)]
+    )
     messages = []
     for row in rows:
         out = MessageOut.model_validate(row)
@@ -252,6 +308,6 @@ def get_messages(
             info = build_reply_info(
                 row.content, records_by_message.get(row.id, []), notice=row.content in _NOTICE_TEXTS
             )
-            out.reply = _reply_out(info)
+            out.reply = _reply_out(info, [still_open[i] for i in _proposed_action_ids(records_by_message.get(row.id, [])) if i in still_open])
         messages.append(out)
     return ConversationMessages(conversation_id=conversation_id, messages=messages)

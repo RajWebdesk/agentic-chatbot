@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
 from app.validators import reject_nul
 
@@ -50,6 +50,9 @@ class SettingsIn(BaseModel):
     ai_top_p: float | None = Field(default=None, gt=0, le=1)
     knowledge_similarity_cutoff: float | None = Field(default=None, ge=0, le=1)
     knowledge_top_k: int | None = Field(default=None, ge=1, le=20)
+    # Switches: true or false only (null is refused). Both are off until the merchant turns them on.
+    enable_order_tools: StrictBool = False
+    enable_cart_tools: StrictBool = False
 
 
 class SettingsOut(BaseModel):
@@ -64,6 +67,8 @@ class SettingsOut(BaseModel):
     ai_top_p: float | None
     knowledge_similarity_cutoff: float | None
     knowledge_top_k: int | None
+    enable_order_tools: bool
+    enable_cart_tools: bool
     updated_at: datetime
 
 

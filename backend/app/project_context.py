@@ -33,6 +33,9 @@ class ProjectContext:
     knowledge_top_k: int | None
     # The platform of this project's ACTIVE store connection ("shopify"), or None when it has none (task 6.12).
     platform: str | None
+    # The merchant's opt-in switches (Phase 9): whether the order and cart tools may be offered to the AI at all.
+    enable_order_tools: bool = False
+    enable_cart_tools: bool = False
 
 
 def load_project_context(db: Session, resolved: ResolvedSession) -> ProjectContext:
@@ -64,5 +67,7 @@ def load_project_context(db: Session, resolved: ResolvedSession) -> ProjectConte
         knowledge_similarity_cutoff=saved("knowledge_similarity_cutoff"),
         knowledge_top_k=saved("knowledge_top_k"),
         platform=platform,
+        enable_order_tools=bool(saved("enable_order_tools")),
+        enable_cart_tools=bool(saved("enable_cart_tools")),
     )
 

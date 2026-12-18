@@ -4,6 +4,79 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
+### Added (Phase 9, connection tools; D-085)
+- `scripts/connect_store.py --platform shopify|bigcommerce|magento` (default shopify): `--domain` is the Shopify address, the BigCommerce store hash, or the Magento host name; each platform gets its own hidden prompt and token kind. `--from-env`, `--admin-token` and `--remove-admin-token` stay Shopify only and are refused for the others. `--status` says orders are covered by the one token on BigCommerce and Magento.
+- Dashboard "Store" section: a platform choice (Shopify, BigCommerce, Magento) with the address label, example, token label and the scopes to grant for each; changing the platform clears the typed address and token. The backend already checked every address and token.
+- 15 script tests added (1939 backend tests in all). Frontend tsc, eslint and next build clean. The dashboard screen is still not checked live (needs the Clerk keys).
+
+### Added (Phase 9, step 8; D-085)
+- `tests/test_cross_platform.py` (66 cases): the real tools, the order proof and the sensitive-action flow run against the mock store, Shopify, BigCommerce and Magento. Same answer shape everywhere; no customer detail in any result, even for failures; unknown order and wrong contact identical; hostile order numbers; the whole return flow (proof, eligibility, propose, confirm once, replay); no proposal without proof or across visitors; words never confirm; a changed, cancelled, vanished or unreachable order stops the action; a failing store gives a fixed answer without its own words; what a platform cannot do (orders, carts) is answered "unsupported" and changes nothing; the cart-support table is pinned.
+- Fixed a time bomb: the demo orders in the mock store and the Shopify, BigCommerce and Magento fakes were dated 2026-11-20, so the 30-day return window would have made the return tests fail from 2026-12-21. They are now dated relative to now.
+- 1924 backend tests pass, 14 skipped. No migration.
+
+### Added (Phase 9, step 7; D-085)
+- Magento / Adobe Commerce adapter (`app/commerce/magento/`): catalogue search, details and stock (simple products, and configurable products through their children), order and shipment lookup with the same proof rules as the other platforms. One integration token. No carts (a guest cart cannot be handed to the shopper's browser), no price sorting, no tracking links (Magento stores none).
+- Address safety (`network.py`): the store address is a plain public host name only (no IP, port, path), https only. The name is resolved before EVERY request, any non-public answer (private, loopback, link-local/cloud metadata, shared, multicast, translation ranges, IPv4 wrapped in IPv6) refuses the store, and the request goes to the checked address with the name only in the Host header and TLS check, so it cannot be switched afterwards. Redirects refused. Database check as a second line.
+- `PUT /api/projects/{id}/store` accepts `platform: "magento"`; factory and verifier added. Migration 0016. `tests/test_magento.py` (about 120 cases) and Magento in the shared contract suite (tracking link now optional). 1858 backend tests pass, 14 skipped.
+- Not verified against a real instance: all field names; option names of configurable products are not translated. Integration role needs: Products view, Orders view, Shipments view, Store configuration read.
+
+### Added (Phase 9, step 6; D-085)
+- BigCommerce adapter (`app/commerce/bigcommerce/`): catalogue search and details, inventory, price sorting and filters, order and shipment lookup (order number plus billing email or phone, same proof rules as Shopify), and carts with a checkout link. One API account token covers all of it; the store hash lives in `store_connections.shop_domain` (checked as 3-20 lowercase letters or digits, so it can never turn into another address). Variant ids are `"<productId>:<variantId>"`. Requests go only to `api.bigcommerce.com`, redirects are refused, answers are size-capped, one retry on busy, and the store's own error words are never shown to the customer.
+- `PUT /api/projects/{id}/store` accepts `platform: "bigcommerce"`; the factory builds the BigCommerce adapter; order lookup is allowed for an active BigCommerce connection (no second token).
+- Migration 0015 (platform check allows `bigcommerce`; store-hash check). `tests/test_bigcommerce.py` (about 50 tests) and BigCommerce added to the shared contract suite. 1732 backend tests pass, 10 skipped.
+- Not verified against a real store: all BigCommerce field names and query parameters. Needs a sandbox store (scopes: Products read-only, Orders read-only, Carts modify, Information and settings read-only).
+
+### Added (Phase 9, step 5; D-085)
+- Support escalation: tool `request_human_help` (every project, no store or proof needed) saves a support request for the team; capped at 3 per visitor per hour (`LIMIT_SUPPORT_REQUESTS_PER_SESSION_HOUR`), an identical open request is reused. The assistant is told to promise no time, outcome or channel. No email is sent.
+- Dashboard: "Customer requests" section (support requests to mark handled; customer-confirmed return requests to mark reviewed, with a link to the chat) and "Assistant abilities" (two switches). Endpoints `support-requests` and `return-requests` under `/api/projects/{id}`; every member reads, every role marks (new permission `HANDLE_REQUESTS`). Only customer-confirmed return requests are listed.
+- Per-project switches `enable_order_tools` and `enable_cart_tools`, OFF for every project: the chat offers those tools only when the switch is on AND the store can do it (order token present, cart-capable platform). Changes need owner or admin.
+- Migration 0014 (`support_requests`, `reviewed_at`/`reviewed_by` on `pending_actions`, the two switches). `tests/test_requests.py` (21 tests) and the access and boundary matrices extended. 1661 backend tests; frontend tsc, eslint and build clean.
+- Not checked live: the dashboard screens (needs the Clerk setup).
+
+### Added (Phase 9, step 4; D-085)
+- Sensitive-action framework (`app/actions.py`): the assistant PROPOSES (`request_return` stores a pending action and sends nothing); only the widget's Confirm button (`POST /api/actions/{id}/confirm`, session token required) executes. Confirm moves pending to executing in one atomic update (double click, replay and second tab act at most once), re-reads the order and re-checks eligibility, the stored order facts and the parameter fingerprint, executes, then reads the result back. Cancel and a 10-minute expiry end an action. Every step is in the row's history (audit trail). Outcome sentences are fixed backend texts, also saved into the conversation.
+- First action: "return request". It only records a request for the store's team to review (no money, no store change).
+- `check_return_eligibility` (`app/returns.py`): cancelled, refunded, not shipped, or past the window (default 30 days from the order date, `RETURN_WINDOW_DAYS`). Needs an order proved in this chat: a successful `lookup_order` now records that in `verified_orders` (order number only, valid 60 minutes). New `OrderAdapter.get_order(number)` for revalidation (never reachable from a tool argument).
+- Widget: Confirm and Cancel buttons under a reply that proposed an action (syntax-checked; not tried in a browser yet). `/api/actions/` joins the public widget paths.
+- Migration 0013: `verified_orders`, `pending_actions`. `tests/test_actions.py` (about 40 tests: owner only, replay, expiry, changed or vanished order, tampering, no confirm tool for the model). 1638 backend tests.
+- Not yet: dashboard list of actions and the per-project switch (step 5).
+
+### Added (Phase 9, step 3; D-085)
+- Cart tools `get_cart` and `change_cart` (add, set quantity, remove; several changes at once), offered only when the project's store platform can hold carts. The cart belongs to the visitor session (new table `visitor_carts`, migration 0012, composite foreign key to the same project's session). The AI never sees or names a cart id: it sees numbered lines, and the backend maps numbers to the store's line ids. Results are the store's own cart after the change; the note forbids final totals and payment, and points to the store's checkout link.
+- Shopify carts through the Storefront API (`commerce/shopify/carts.py`): the change is checked first (unknown or sold-out items, more than 20 of one item, unknown lines, 50 lines) and refused before the store is touched; the store's own refusal text is never repeated. `CartRefusedError`, `ErrorCode.REFUSED`.
+- Tests: `tests/test_cart_tools.py` (30), the shared contract suite now runs real cart operations against a stateful Shopify fake. 1585 backend tests.
+- Not yet checked against a real store: the cart queries and whether the storefront token has checkout permissions. Per-project on/off switch arrives with step 5.
+
+### Added (Phase 9, step 2; D-085)
+- Order and shipment lookup on Shopify. New `lookup_order` tool (order number + email or phone). Offered only to projects whose merchant saved a Shopify Admin token (`scripts.connect_store --admin-token`, hidden prompt, `read_orders` scope only); removing it switches the tool off. `ShopifyAdminClient` and `ShopifyOrdersAdapter` use that token for order search only (the one D-048 exception).
+- Verification: exact order-number match plus constant-time contact match; unknown order and wrong contact give the same answer; the order search never contains the contact. Guess limits (`LIMIT_ORDER_*`): 5 failures / 15 attempts per visitor per hour, 100 failures per project per hour, counted from the database, which stores only a hash of the order number (`order_lookup_attempts`). Store outages are not counted.
+- The contact is replaced by `[redacted]` in stored tool-run arguments, including unparseable and refused calls. Order results carry no email, phone, address or payment data.
+- Migration 0011 (admin token columns, `order_lookup_attempts`). `ErrorCode.RATE_LIMITED`. `tests/test_order_lookup.py` (24 tests); contract suite now includes a Shopify-with-orders adapter. 1533 backend tests.
+- Not yet checked against a real store (needs the owner's token); Shopify GraphQL field names are marked for verification.
+
+### Added (Phase 9, step 1; D-085)
+- Adapter interface for orders and carts: `OrderAdapter`, `CartReader`, `CartWriter`, helper gates `order_adapter()`, `cart_reader()`, `cart_writer()`, and `capability_problems()` which rejects inconsistent capability declarations. Normalized `Order`, `OrderLine`, `Shipment`, `Cart`, `CartLine`, `CartChange` (`app/commerce/models.py`) with no email, phone, address, name or payment fields; web-address-only links; cart changes validated before any platform is called (at most 20 of an item, 50 lines).
+- `app/commerce/contact.py`: one rule for "this email or phone is on this order" (case, spaces, country codes; constant-time; too-short numbers never match).
+- `app/commerce/mock_orders.py`: `MockFullAdapter`, a development and test store that supports orders, tracking and carts. No real adapter declares the new capabilities yet.
+- `tests/test_commerce_contract.py`: one suite every adapter must pass (mock, full mock, Shopify now; BigCommerce and Magento later), including checks that it catches adapters that claim too much or too little.
+- No migration, no download, no change to any store.
+
+### Added (Phase 8, step 3; D-084)
+- Rate limits for the public chat (`app/limits.py`, settings `LIMIT_*` in `backend/.env`): per visitor per minute (6) and per day (150), per project per day (2000), new sessions per project per hour (120). Refusal is 429 with `Retry-After`; nothing is saved for a refused message. The widget shows the message and a Retry button that waits as long as the server asked. Checked live. Ordinary tests switch the limits off (`conftest.py`); `test_rate_limits.py` (8 tests) turns them on.
+- `tests/test_widget_sites.py` (10 tests): three websites through the public paths: saved records, cross-reads and writes, a widget id on the wrong site, look-alike origins, suspension. 1438 backend tests.
+- The widget's cross-origin answers now expose `Retry-After` so the page can read it.
+
+### Added (Phase 8, step 2; D-083)
+- Widget: product cards (image, link, price, stock from the store, https images only), conversation restored after a page reload (only the conversation id is kept in the browser, the messages stay on the server), a "New chat" button, quiet recovery when a saved conversation no longer exists. Checked live from a separate website address.
+- Dashboard: the project page shows the installation tag with a Copy button (public widget id only).
+
+### Added (Phase 8, step 1; D-083)
+- Chat widget `frontend/public/widget.js`: one script tag (`data-widget-id`, `data-api-url`, optional `data-title`, `data-color`, `data-greeting`), Shadow DOM, no libraries. Launcher and panel, typing indicator, errors with Retry, Enter to send, Esc to close, full screen on phones. Answers show links, bold and bullets as text, never HTML.
+- `app/widget_cors.py`: the three public chat paths accept any website's browser calls (no credentials); the dashboard and all other paths stay closed. 9 new tests (1419 backend tests expected).
+- `demo-sites/site-a/index.html`: a pretend customer website for testing the widget on its own address.
+- Found and fixed in the live check: a shared regular expression made the page hang on any answer containing bold text.
+- Not yet: product cards, remembering the conversation after a reload, install snippet in the dashboard, rate limits.
+
 ### Added (Phase 7, step 7; D-082)
 - `tests/test_dashboard_boundaries.py` (7 tests, 1410 in total): a matrix of every project endpoint against owner, admin, staff, a stranger, a role in another project and no login; the development header is refused outside development; ids from another project do not work through this project's address; a project endpoint without a row in the matrix fails the suite. No application bug found.
 - Project page: a section link bar.

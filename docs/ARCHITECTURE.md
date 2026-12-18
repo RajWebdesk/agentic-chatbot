@@ -116,6 +116,12 @@ Scope V2 asks us to document which tools use direct application tool calling and
 | `compare_products` | direct tool calling | inside our backend, through the executor's five gates |
 | `check_inventory` | direct tool calling | inside our backend, through the executor's five gates |
 | `search_knowledge` | direct tool calling | inside our backend, through the executor's five gates |
+| `request_human_help` | direct tool calling | inside our backend, through the executor's five gates; records a support request for the dashboard; no store needed, capped per visitor |
+| `check_return_eligibility` | direct tool calling | inside our backend, through the executor's five gates; offered with `lookup_order`; read-only, only for an order proved in this chat |
+| `request_return` | direct tool calling | as above; PROPOSES a pending action only. The customer's Confirm button (a separate endpoint) is the only way it executes |
+| `get_cart` | direct tool calling | inside our backend, through the executor's five gates; offered only when the store platform can hold carts; the cart is the visitor's own, chosen by the backend |
+| `change_cart` | direct tool calling | as `get_cart`; cannot pay or place an order, it only gives the store's checkout link |
+| `lookup_order` | direct tool calling | inside our backend, through the executor's five gates; offered only to projects that hold the Shopify order-reading token (D-085); the customer's contact is redacted from stored arguments |
 
 **No tool uses MCP today.** The rules:
 
@@ -127,7 +133,19 @@ Scope V2 asks us to document which tools use direct application tool calling and
 
 ### Store adapters (Phases 4 and 9)
 
-A common interface (for example "search products") with one implementation per platform: Shopify first, then Magento and BigCommerce. The agent only knows the common interface.
+A common interface (for example "search products") with one implementation per platform: Shopify first, then BigCommerce and Magento. The agent only knows the common interface.
+
+**Phase 9, step 1 (2026-12-11).** The interface is split by what a platform can do, so none has to fake what it cannot:
+
+| Group | Declared by capability | Methods | Today |
+|---|---|---|---|
+| Products | `PRODUCT_SEARCH`, `PRODUCT_DETAILS`, `INVENTORY` (+ `PRICE_SORTING`, `EXACT_STOCK_QUANTITIES`) | `search_products`, `get_product`, `check_inventory` | Shopify, BigCommerce, Magento (no price sorting), mock |
+| Orders | `ORDER_LOOKUP` (+ `SHIPMENT_TRACKING`, `RETURN_ELIGIBILITY`, which need it) | `find_order(number, contact)`, `get_order(number)` | Shopify (with the separate Admin token), BigCommerce, Magento, `MockFullAdapter` |
+| Carts | `CART_READ`, `CART_WRITE` (needs read) | `get_cart`, `create_cart`, `change_cart` | Shopify, BigCommerce, `MockFullAdapter`. **Not Magento**: a guest cart belongs to the shopper's browser session, so no link can open it |
+
+Platform differences the assistant must answer honestly (all tested in `tests/test_cross_platform.py`): shipment progress is "unknown" on BigCommerce and Magento (only a tracking number, and a link only where the platform stores one); Magento has no price sorting and applies price limits after fetching; Magento configurable-product options are matched by variant name; `RETURN_ELIGIBILITY` is computed by us from order facts on every platform.
+
+Rules: a tool reaches orders and carts only through `order_adapter()`, `cart_reader()` and `cart_writer()`, which answer `UnsupportedCapabilityError` ("this store does not support ...") when the platform does not declare the capability. `capability_problems()` rejects an adapter that declares a capability without its methods, implements methods it does not declare, or declares a capability without the one it depends on. Order, shipment and cart shapes (`app/commerce/models.py`) carry NO email, phone, address, name or payment detail; the customer's contact is an input to `find_order` only (`app/commerce/contact.py` decides whether it matches, the same way for every platform, and an unknown order and a wrong contact are indistinguishable). Every adapter is held to the same rules by `tests/test_commerce_contract.py`; a new platform is added to its `ADAPTERS` table, and to `ORDER_ADAPTERS` / `ALL_ADAPTERS` in `tests/test_cross_platform.py`, which runs the real tools, the order proof and the sensitive-action flow against every adapter.
 
 ### Knowledge base / RAG (Phase 5)
 

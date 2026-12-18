@@ -57,6 +57,8 @@ sections 4 and 11).
   `backend/.env`) signs the tokens; without it the endpoints answer 503 (fail closed). The origin check protects
   browsers only: a non-browser client can send any `Origin`, so sessions are not an anti-abuse measure (rate limits
   come with the widget phase). Conversations made before sessions existed have no session and cannot be reached.
+- **Widget (since 2026-12-11, D-083):** the three public chat paths accept browser calls from any website; this is safe only because `/api/session` checks the project's allowed-websites list and the chat paths need the signed session token. No cookies or credentials are accepted cross-origin. The widget holds only the public widget id and the session token.
+- **Rate limits (since 2026-12-11, D-084):** per visitor and per project, from the database; 429 when exceeded. Not per IP address; a burst in flight at the same instant can pass.
 - **Roles (since 2026-12-09, D-076, D-080):** every project management endpoint checks the caller's role in that project
   first (owner, admin, staff; one table in `app/access.py`). A person who is not a member gets the same 404 as for a project
   that does not exist; a member without the permission gets 403. An admin cannot add, promote, change or remove an owner;
@@ -82,6 +84,15 @@ Rules: keep a private backup of `backend/.env` (losing `TOKEN_ENCRYPTION_KEY` me
 never paste a key or token into a chat; **never enable LangSmith or LangChain tracing** (`LANGSMITH_*`, `LANGCHAIN_*`),
 which would send customer conversations to an outside service (D-043). A free-tier Gemini key is refused outside
 `ENVIRONMENT=development`; real customers need a paid key (`GEMINI_KEY_IS_PAID=true`).
+
+### 5a. Order data (Phase 9, step 2; D-085)
+- A second Shopify token (Admin API, `read_orders` only) is stored sealed like the first, with its own purpose label so the two cannot be swapped. Its presence is the merchant's opt-in for `lookup_order`; it is used only by `ShopifyOrdersAdapter` (the single exception to D-048).
+- A customer proves ownership with order number + email or phone, compared by our code (not by Shopify's search, which never sees the contact). Unknown order and wrong contact look identical. Guessing is limited per visitor and per project (database counted, hash of the order number only).
+- The contact is replaced with `[redacted]` in every stored tool-run record, including malformed and refused calls. Order results contain no email, phone, address, name or payment data.
+- Not done yet: real-store check, field-name verification, alerts on repeated guessing.
+- BigCommerce (step 6): one API account token, sealed like the others. The store hash is validated (3-20 lowercase letters or digits, also a database check) before it is ever put in a URL, so requests can only reach `api.bigcommerce.com/stores/<hash>/`. Order, cart and product ids must be digits or UUIDs or are never sent. Redirects are refused, answers are size-capped, the store's error text never reaches the customer. Merchants should grant read-only Products, Orders and Information, and Carts modify, nothing more.
+- Magento (step 7): the merchant types the address our server calls, so it is a request-forgery risk and is guarded in layers: plain public host name only (code and database check), https and port 443 only, the name resolved before EVERY request with any non-public answer refusing the store, the request sent to the checked address (name only in Host and TLS check, so no rebinding window), redirects refused, size cap, fixed error texts. Order and SKU values are validated before they reach a URL. Integration role: Products, Orders, Shipments view and store configuration read only.
+- Actions (D-085): the assistant can only propose. Confirming needs the widget button (separate endpoint, session token, same session and project, else 404). The row is moved on atomically, revalidated against the store, fingerprinted, read back, and keeps a history. No action moves money; the first only asks the store's team to review a return.
 
 ## 6. Input validation and safe handling
 
@@ -140,7 +151,7 @@ result in the database; both can contain customer words and product data.
 |---|---|
 | No real login: roles are built and tested, but the caller is a development-only header | Phase 7 |
 | Sessions are anonymous: no link to a store customer account, so no order data (Phase 9); no rate limits | Phase 9, tasks 8.11, 10.8 |
-| No rate limits or abuse protection of our own | widget phase and production (tasks 8.11, 10.8) |
+| Rate limits are per session and project only, not per IP address, and no bot or captcha protection | production proxy (task 10.8) |
 | No Row-Level Security (spiked; decided in D-081) | Phase 10, task 10.3 |
 | No end-to-end two-project isolation demo | task 6.15 |
 | Message text may contain personal data; no redaction and no retention or deletion policy | before real customers (Phase 10) |

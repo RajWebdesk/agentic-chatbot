@@ -28,6 +28,8 @@ SETTINGS_FIELDS = (
     "ai_top_p",
     "knowledge_similarity_cutoff",
     "knowledge_top_k",
+    "enable_order_tools",
+    "enable_cart_tools",
 )
 
 PROJECT_STATUSES = ("active", "suspended")

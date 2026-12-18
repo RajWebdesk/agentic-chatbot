@@ -100,7 +100,7 @@ def test_an_answer_that_names_no_product_gets_no_cards(api):
 
 def test_asking_the_customer_something_is_a_clarification(api):
     body = send(api, [text("Which size do you need?")], "show me shoes").json()
-    assert body["assistant_message"]["reply"] == {"kind": "clarification", "products": [], "error_code": None}
+    assert body["assistant_message"]["reply"] == {"kind": "clarification", "products": [], "error_code": None, "actions": []}
 
 
 def test_a_plain_answer(api):
@@ -126,7 +126,7 @@ def test_the_safe_message_after_a_failed_response_check_is_a_notice(api):
     steps = [call_tool("search_products", json.dumps({"query": FIRST.title})), text("It costs ₹99999."), text("It costs ₹88888.")]
     body = send(api, steps).json()
     assert body["assistant_message"]["content"] == GROUNDING_FALLBACK_TEXT
-    assert body["assistant_message"]["reply"] == {"kind": "notice", "products": [], "error_code": None}
+    assert body["assistant_message"]["reply"] == {"kind": "notice", "products": [], "error_code": None, "actions": []}
     reloaded = [m for m in history(api, body["conversation_id"]) if m["role"] == "assistant"][0]
     assert reloaded["reply"]["kind"] == "notice"
 
@@ -143,7 +143,7 @@ def test_the_limit_fallback_message_is_a_notice_too(api):
 
 def test_the_reply_has_a_stable_shape(api):
     body = send(api, [text("Hello!")], "hi").json()
-    assert set(body["assistant_message"]["reply"]) == {"kind", "products", "error_code"}
+    assert set(body["assistant_message"]["reply"]) == {"kind", "products", "error_code", "actions"}
     product = first_product_facts()
     cards = send(api, search_steps(f"{product.title}. {product.url}")).json()["assistant_message"]["reply"]["products"]
     assert set(cards[0]) == {"id", "title", "price_display", "in_stock", "url", "image_url"}

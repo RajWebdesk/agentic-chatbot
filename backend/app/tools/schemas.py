@@ -124,6 +124,77 @@ class SearchKnowledgeArgs(ToolArgs):
     )
 
 
+class LookupOrderArgs(ToolArgs):
+    order_number: Annotated[SafeText, Field(min_length=1, max_length=20)] = Field(
+        description="The order number the customer gives, such as 1001 or #1001. Ask the customer for it; never guess it."
+    )
+    contact: Annotated[SafeText, Field(min_length=3, max_length=120)] = Field(
+        description=(
+            "The email address OR the phone number the customer used when ordering, exactly as the customer typed it. "
+            "Ask the customer for it; never guess it and never reuse one from a different order."
+        )
+    )
+
+
+class RequestHumanHelpArgs(ToolArgs):
+    reason: Annotated[SafeText, Field(min_length=3, max_length=500)] = Field(
+        description=(
+            "Why the customer needs a person, in a sentence or two, as the customer put it. Do not include passwords, card "
+            "numbers or other secrets."
+        )
+    )
+
+
+class CheckReturnEligibilityArgs(ToolArgs):
+    order_number: Annotated[SafeText, Field(min_length=1, max_length=20)] = Field(
+        description="The number of an order the customer has ALREADY proved is theirs with lookup_order in this chat."
+    )
+
+
+class RequestReturnArgs(ToolArgs):
+    order_number: Annotated[SafeText, Field(min_length=1, max_length=20)] = Field(
+        description="The number of an order the customer has ALREADY proved is theirs with lookup_order in this chat."
+    )
+    reason: Annotated[SafeText, Field(min_length=3, max_length=300)] = Field(
+        description="Why the customer wants to return it, in their own words, short. Ask the customer; never invent it."
+    )
+
+
+class GetCartArgs(ToolArgs):
+    """No arguments: the cart is always the current visitor's own, chosen by the backend."""
+
+
+class CartChangeArgs(ToolArgs):
+    op: Literal["add", "set_quantity", "remove"] = Field(
+        description="add: put an item in the cart. set_quantity: change how many of a cart line. remove: take a line out."
+    )
+    variant_id: Annotated[SafeText, Field(min_length=1, max_length=200)] | None = Field(
+        default=None,
+        description="For add only: the variant id of the exact size/colour, copied from a product's details. Never invented.",
+    )
+    line: int | None = Field(
+        default=None, ge=1, le=50,
+        description="For set_quantity and remove: the line NUMBER exactly as shown in the latest cart result (1 is the first line).",
+    )
+    quantity: int | None = Field(default=None, ge=1, le=20, description="For add and set_quantity: how many (1 to 20).")
+
+    @model_validator(mode="after")
+    def _has_what_the_operation_needs(self) -> "CartChangeArgs":
+        if self.op == "add" and (not self.variant_id or self.quantity is None or self.line is not None):
+            raise ValueError("add needs variant_id and quantity, and no line")
+        if self.op == "set_quantity" and (self.line is None or self.quantity is None or self.variant_id):
+            raise ValueError("set_quantity needs line and quantity, and no variant_id")
+        if self.op == "remove" and (self.line is None or self.quantity is not None or self.variant_id):
+            raise ValueError("remove needs only line")
+        return self
+
+
+class ChangeCartArgs(ToolArgs):
+    changes: Annotated[list[CartChangeArgs], Field(min_length=1, max_length=10)] = Field(
+        description="One or more changes to the customer's cart, applied together. Line numbers refer to the cart as last shown."
+    )
+
+
 # --- outputs ---
 
 
@@ -134,6 +205,8 @@ class ErrorCode(StrEnum):
     STORE_NOT_CONNECTED = "store_not_connected"
     UNSUPPORTED = "unsupported"  # this store platform cannot do that (retrying will not help)
     UNAVAILABLE = "unavailable"  # the store or search is down or failed
+    REFUSED = "refused"  # the store would not do that (out of stock, too many, no such item); the message says why
+    RATE_LIMITED = "rate_limited"  # too many tries; do not retry now
     TIMEOUT = "timeout"
     INTERNAL = "internal"  # a bug on our side; details are only logged
 

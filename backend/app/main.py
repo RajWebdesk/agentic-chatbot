@@ -13,7 +13,8 @@ from app.config import settings
 from app.db import get_db
 from app.errors import CatchAllErrorsMiddleware, register_error_handlers
 from app.models import ConnectionTest
-from app.routers import chat, insights, knowledge, me, projects, session, store
+from app.routers import actions, chat, insights, knowledge, me, projects, requests, session, store
+from app.widget_cors import WidgetCORSMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -49,12 +50,17 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization", "X-Widget-Id", "X-Session-Token"],
 )
 
+# Outermost: the three public chat paths may be called from any website (the widget); see app/widget_cors.py.
+app.add_middleware(WidgetCORSMiddleware)
+
 register_error_handlers(app)
+app.include_router(actions.router)
 app.include_router(chat.router)
 app.include_router(insights.router)
 app.include_router(knowledge.router)
 app.include_router(me.router)
 app.include_router(projects.router)
+app.include_router(requests.router)
 app.include_router(session.router)
 app.include_router(store.router)
 

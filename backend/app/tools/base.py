@@ -21,3 +21,6 @@ class Tool:
     description: str
     args_model: type[BaseModel]
     handler: ToolHandler
+    # For tools whose arguments hold a customer's personal details (Phase 9): returns a copy with those values replaced, and
+    # that copy is what is stored in `tool_calls`. When set, arguments that cannot even be parsed are stored as "[redacted]".
+    redact: Callable[[dict[str, Any]], dict[str, Any]] | None = None

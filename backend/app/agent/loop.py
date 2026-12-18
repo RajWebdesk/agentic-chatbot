@@ -33,7 +33,7 @@ from app.ai.base import AIService
 from app.ai.types import AIServiceError, ChatMessage, TokenUsage, ToolCallRequest
 from app.config import settings
 from app.tools.context import ToolContext
-from app.tools.executor import ToolExecution, execute_tool
+from app.tools.executor import REDACTED, ToolExecution, execute_tool
 from app.tools.registry import ToolRegistry
 from app.tools.schemas import ErrorCode, ToolResult
 
@@ -95,11 +95,13 @@ def _tool_message(call: ToolCallRequest, result: ToolResult) -> ChatMessage:
     )
 
 
-def _refused(call: ToolCallRequest, message: str) -> ToolExecution:
+def _refused(call: ToolCallRequest, message: str, registry: ToolRegistry) -> ToolExecution:
     """A record for a request we answered with an error without running anything."""
+    tool = registry.get(call.name)
     return ToolExecution(
         tool_name=call.name.replace("\x00", "")[:100],
-        arguments=call.arguments[:_MAX_RECORDED_ARGUMENT_CHARS].replace("\x00", ""),
+        # a tool that redacts its arguments never has them stored raw, even when it was refused unrun
+        arguments=REDACTED if tool is not None and tool.redact else call.arguments[:_MAX_RECORDED_ARGUMENT_CHARS].replace("\x00", ""),
         result=ToolResult.failure(ErrorCode.INVALID_ARGUMENTS, message),
         duration_ms=0,
     )
@@ -137,7 +139,7 @@ def build_agent_graph(ai: AIService, registry: ToolRegistry, context: ToolContex
         for position, call in enumerate(state["pending_calls"]):
             if position >= max_calls:
                 execution = _refused(
-                    call, "Too many tools were requested at once. Ask again with fewer."
+                    call, "Too many tools were requested at once. Ask again with fewer.", registry
                 )
             else:
                 execution = execute_tool(registry, call.name, call.arguments, context)
@@ -155,7 +157,7 @@ def build_agent_graph(ai: AIService, registry: ToolRegistry, context: ToolContex
         messages = list(state["messages"])
         executions = list(state["executions"])
         for call in state["pending_calls"]:
-            execution = _refused(call, "No more lookups are allowed for this question.")
+            execution = _refused(call, "No more lookups are allowed for this question.", registry)
             executions.append(execution)
             messages.append(_tool_message(call, execution.result))
         messages.append(ChatMessage("system", _LIMIT_REACHED_NOTE))

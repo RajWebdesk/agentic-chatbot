@@ -135,6 +135,8 @@ def test_error_codes_are_stable_strings():
         "store_not_connected",
         "unsupported",  # added by plan task 4.12: the store platform cannot do what was asked
         "unavailable",
+        "refused",  # Phase 9: the store would not make a cart change
+        "rate_limited",  # Phase 9: too many order-lookup guesses
         "timeout",
         "internal",
     }

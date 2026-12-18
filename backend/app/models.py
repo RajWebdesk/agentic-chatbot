@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
@@ -114,6 +115,9 @@ class ProjectSettings(Base):
     ai_top_p: Mapped[float | None] = mapped_column(Float)
     knowledge_similarity_cutoff: Mapped[float | None] = mapped_column(Float)
     knowledge_top_k: Mapped[int | None] = mapped_column(Integer)
+    # The merchant opts in to the assistant using these tools (Phase 9, D-085). Off by default for every project.
+    enable_order_tools: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    enable_cart_tools: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -330,6 +334,9 @@ class ToolCall(Base):
 # It is used to build request URLs, so it is checked here, in the application, AND by the
 # database. Custom domains, paths, ports and look-alikes (x.myshopify.com.evil.com) fail.
 SHOPIFY_DOMAIN_PATTERN = r"^[a-z0-9][a-z0-9-]*\.myshopify\.com$"
+# A Magento store's public host name (Phase 9, step 7): dot-separated labels, last one starts with a letter. Never an IP address.
+# The full rules, including names that only exist inside a network, are in app/commerce/magento/network.py.
+MAGENTO_HOST_PATTERN = r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,23}$"
 
 
 class StoreConnection(Base):
@@ -342,13 +349,24 @@ class StoreConnection(Base):
         # businesses, so one business can never read another's catalogue.
         UniqueConstraint("project_id", name="uq_store_connections_project"),
         UniqueConstraint("platform", "shop_domain", name="uq_store_connections_platform_shop"),
-        CheckConstraint("platform IN ('shopify')", name="ck_store_connections_platform"),
+        CheckConstraint("platform IN ('shopify', 'bigcommerce', 'magento')", name="ck_store_connections_platform"),
+        CheckConstraint(
+            f"platform <> 'magento' OR (shop_domain ~ '{MAGENTO_HOST_PATTERN}' AND length(shop_domain) <= 253)",
+            name="ck_store_connections_magento_host",
+        ),
+        CheckConstraint(
+            "platform <> 'bigcommerce' OR shop_domain ~ '^[a-z0-9]{3,20}$'", name="ck_store_connections_bigcommerce_hash"
+        ),
         CheckConstraint("status IN ('active', 'disabled')", name="ck_store_connections_status"),
         CheckConstraint(
             f"platform <> 'shopify' OR shop_domain ~ '{SHOPIFY_DOMAIN_PATTERN}'",
             name="ck_store_connections_shopify_domain",
         ),
         CheckConstraint("key_version >= 1", name="ck_store_connections_key_version"),
+        CheckConstraint(
+            "(admin_encrypted_token IS NULL) = (admin_key_version IS NULL)",
+            name="ck_store_connections_admin_token_pair",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -369,6 +387,159 @@ class StoreConnection(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # A SECOND credential (Phase 9, D-085): the Admin API token allowed to read orders. Optional; without it the project's
+    # store cannot look up orders. Sealed like the first token but under its own label.
+    admin_encrypted_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    admin_key_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    admin_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OrderLookupAttempt(Base):
+    """One try at proving ownership of an order (Phase 9, D-085). Holds NO order number, email or phone: only a one-way
+    hash of the number, so the backend can count tries and different orders tried without keeping what was typed."""
+
+    __tablename__ = "order_lookup_attempts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["session_id", "project_id"],
+            ["visitor_sessions.id", "visitor_sessions.project_id"],
+            name="fk_order_lookup_attempts_session_project",
+            ondelete="CASCADE",
+        ),
+        Index("ix_order_lookup_attempts_session_time", "project_id", "session_id", "created_at"),
+        Index("ix_order_lookup_attempts_project_time", "project_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=False), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    session_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    order_hash: Mapped[str] = mapped_column(String(64))
+    ok: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VisitorCart(Base):
+    """Which store cart belongs to which visitor session (Phase 9, D-085). The cart id can be a bearer secret on the
+    platform, so it lives only here: never given to the AI or the browser. The store holds the contents."""
+
+    __tablename__ = "visitor_carts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["session_id", "project_id"],
+            ["visitor_sessions.id", "visitor_sessions.project_id"],
+            name="fk_visitor_carts_session_project",
+            ondelete="CASCADE",
+        ),
+        Index("ix_visitor_carts_project", "project_id"),
+    )
+
+    session_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    cart_id: Mapped[str] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VerifiedOrder(Base):
+    """This visitor session proved it owns this order (Phase 9, D-085). The proof (order number plus email or phone) is
+    checked by the backend and never stored; this row only says that it passed, and when."""
+
+    __tablename__ = "verified_orders"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["session_id", "project_id"],
+            ["visitor_sessions.id", "visitor_sessions.project_id"],
+            name="fk_verified_orders_session_project",
+            ondelete="CASCADE",
+        ),
+        Index("ix_verified_orders_project", "project_id"),
+    )
+
+    session_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    order_number: Mapped[str] = mapped_column(String(40), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+PENDING_ACTION_STATUSES = ("pending", "executing", "executed", "failed", "refused", "cancelled", "expired")
+
+
+class PendingAction(Base):
+    """A sensitive action the assistant PROPOSED (Phase 9, D-085). Only the customer's Confirm button moves it on."""
+
+    __tablename__ = "pending_actions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'executing', 'executed', 'failed', 'refused', 'cancelled', 'expired')",
+            name="ck_pending_actions_status",
+        ),
+        ForeignKeyConstraint(
+            ["session_id", "project_id"],
+            ["visitor_sessions.id", "visitor_sessions.project_id"],
+            name="fk_pending_actions_session_project",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["conversation_id", "project_id"],
+            ["conversations.id", "conversations.project_id"],
+            name="fk_pending_actions_conversation_project",
+            ondelete="CASCADE",
+        ),
+        Index("ix_pending_actions_project_status", "project_id", "status", "created_at"),
+        Index("ix_pending_actions_session", "session_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    session_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    order_number: Mapped[str] = mapped_column(String(40))
+    parameters: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    params_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), server_default="pending")
+    history: Mapped[list[Any]] = mapped_column(JSONB)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Staff mark an executed request as reviewed (dashboard). reviewed_by is a user id, with no foreign key on purpose.
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+
+
+class SupportRequest(Base):
+    """A customer asked for a human (Phase 9, task 9.10). Shown in the dashboard; nothing is sent by email yet."""
+
+    __tablename__ = "support_requests"
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'handled')", name="ck_support_requests_status"),
+        CheckConstraint("(status = 'handled') = (handled_at IS NOT NULL)", name="ck_support_requests_handled_pair"),
+        ForeignKeyConstraint(
+            ["session_id", "project_id"],
+            ["visitor_sessions.id", "visitor_sessions.project_id"],
+            name="fk_support_requests_session_project",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["conversation_id", "project_id"],
+            ["conversations.id", "conversations.project_id"],
+            name="fk_support_requests_conversation_project",
+            ondelete="CASCADE",
+        ),
+        Index("ix_support_requests_project_status", "project_id", "status", "created_at"),
+        Index("ix_support_requests_session", "session_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    session_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    reason: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(20), server_default="open")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    handled_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
 
 
 # The number of values in one embedding. The column size is fixed in the database, so it must

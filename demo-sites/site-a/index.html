@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo website A (widget test)</title>
+  <style>body{font-family:Georgia,serif;margin:2rem;color:#222}h1{color:#7a3e00}</style>
+</head>
+<body>
+  <h1>Demo website A</h1>
+  <p>A pretend customer website on its own address (http://localhost:5500). The chat widget is added by the single script tag below.</p>
+  <p>Its style is deliberately different from the widget, to prove the page cannot change the widget and the widget cannot change the page.</p>
+  <!-- The values are for local testing: the widget id is public, the api url is the local backend. -->
+  <script src="http://localhost:3000/widget.js" data-widget-id="wid_33ef4f598075437481067563b77c61df" data-api-url="http://localhost:8001" defer></script>
+</body>
+</html>

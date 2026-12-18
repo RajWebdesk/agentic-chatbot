@@ -32,3 +32,48 @@ def verify_shopify_store(project_id: uuid.UUID, shop_domain: str, token: str) ->
         logger.info("store check failed (project=%s, shop=%s): %s", project_id, domain, type(error).__name__)
         raise StoreConnectionError(CANNOT_CONNECT) from None
     return str(shop.get("name") or domain)
+
+
+CANNOT_CONNECT_BIGCOMMERCE = (
+    "Could not connect to that store. Check the store hash (the part after /stores/ in the API path) and that you pasted the "
+    "API account's access token, then try again."
+)
+
+
+def verify_bigcommerce_store(project_id: uuid.UUID, store_hash: str, token: str) -> str:
+    """The store's name if the hash and token work (one read-only question: the store's information)."""
+    from app.commerce.bigcommerce.client import BigCommerceClient
+
+    value = normalise_shop_domain("bigcommerce", store_hash)
+    credentials = StoreCredentials(project_id=project_id, platform="bigcommerce", shop_domain=value, token_kind="api_account", token=token)
+    try:
+        status, data = BigCommerceClient(credentials).get("v2/store")
+        if status != 200 or not isinstance(data, dict):
+            raise StoreConnectionError(CANNOT_CONNECT_BIGCOMMERCE)
+    except (CommerceError, StoreConnectionError) as error:
+        logger.info("store check failed (project=%s, store=%s): %s", project_id, value, type(error).__name__)
+        raise StoreConnectionError(CANNOT_CONNECT_BIGCOMMERCE) from None
+    return str(data.get("name") or value)
+
+
+CANNOT_CONNECT_MAGENTO = (
+    "Could not connect to that store. Check the store's host name (for example shop.example.com, reachable over https from the "
+    "internet) and that you pasted the integration's access token, then try again."
+)
+
+
+def verify_magento_store(project_id: uuid.UUID, host: str, token: str) -> str:
+    """The store's host name if the address and token work (one read-only question: the store's configuration). The address
+    rules (public host name only, resolved and checked before the call) are in app/commerce/magento/network.py."""
+    from app.commerce.magento.client import MagentoClient
+
+    value = normalise_shop_domain("magento", host)
+    credentials = StoreCredentials(project_id=project_id, platform="magento", shop_domain=value, token_kind="integration_token", token=token)
+    try:
+        status, data = MagentoClient(credentials).get("store/storeConfigs")
+        if status != 200 or not isinstance(data, list) or not data:
+            raise StoreConnectionError(CANNOT_CONNECT_MAGENTO)
+    except (CommerceError, StoreConnectionError) as error:
+        logger.info("store check failed (project=%s, store=%s): %s", project_id, value, type(error).__name__)
+        raise StoreConnectionError(CANNOT_CONNECT_MAGENTO) from None
+    return value

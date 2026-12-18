@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import type { ProjectSettings } from "../../../../lib/dashboardApi";
 
 type Field = {
-  key: Exclude<keyof ProjectSettings, "updated_at">;
+  key: Exclude<keyof ProjectSettings, "updated_at" | "enable_order_tools" | "enable_cart_tools">;
   label: string;
   hint: string;
   kind: "text" | "textarea" | "number";

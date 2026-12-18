@@ -9,7 +9,7 @@ from app.models import DEFAULT_PROJECT_ID
 from app.tools.base import Tool
 from app.tools.default_registry import build_default_registry, default_registry
 from app.tools.normalize import normalize_size
-from app.tools.permissions import ALL_TOOL_NAMES, get_allowed_tools
+from app.tools.permissions import ALL_TOOL_NAMES, CART_TOOL_NAMES, ORDER_TOOL_NAMES, get_allowed_tools
 from app.tools.registry import ToolRegistry
 from app.tools.schemas import SearchKnowledgeArgs
 
@@ -22,8 +22,14 @@ def test_default_registry_has_the_expected_tools():
         "compare_products",
         "check_inventory",
         "search_knowledge",
+        "request_human_help",  # Phase 9: asks the store's team to follow up; writes our own data only
+        "lookup_order",  # Phase 9: offered only to projects that opted in (D-085)
+        "check_return_eligibility",  # Phase 9: read-only, needs an order proved in this chat
+        "request_return",  # Phase 9: only PROPOSES; the customer's button confirms
+        "get_cart",  # Phase 9: offered only when the store platform can hold carts
+        "change_cart",
     }
-    assert default_registry.names == ALL_TOOL_NAMES
+    assert default_registry.names == ALL_TOOL_NAMES | ORDER_TOOL_NAMES | CART_TOOL_NAMES
 
 
 def test_registering_the_same_name_twice_is_an_error():
@@ -36,7 +42,7 @@ def test_registering_the_same_name_twice_is_an_error():
 
 def test_definitions_use_openai_function_format():
     definitions = default_registry.definitions(ALL_TOOL_NAMES)
-    assert len(definitions) == len(ALL_TOOL_NAMES) == 5
+    assert len(definitions) == len(ALL_TOOL_NAMES) == 6
     for definition in definitions:
         assert definition["type"] == "function"
         function = definition["function"]

@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.limits import check_session_allowed
 from app.models import Project, ProjectOrigin, VisitorSession
 from app.projects import ProjectError, normalize_origin
 
@@ -142,6 +143,7 @@ def open_session(db: Session, widget_id: str | None, origin_header: str | None) 
         raise NOT_ALLOWED
     if project.status != "active":
         raise UNAVAILABLE
+    check_session_allowed(db, project.id)  # 429 when this project opens sessions too fast (D-084)
     return create_session(db, project.id, origin)
 
 

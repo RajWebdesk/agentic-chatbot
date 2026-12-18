@@ -9,10 +9,14 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from app.carts import CartStore
 from app.commerce.adapter import CommerceAdapter
 from app.commerce.factory import get_commerce_adapter
 from app.knowledge.adapter import KnowledgeBase
 from app.knowledge.factory import get_knowledge_base
+from app.actions import ActionService
+from app.support import SupportService
+from app.order_verification import AttemptLog, VerifiedOrders
 from app.tools.permissions import get_allowed_tools
 
 
@@ -30,6 +34,15 @@ class ToolContext:
     # This project's own knowledge search settings (Phase 6, task 6.3). None means the platform default.
     knowledge_limit: int | None = None
     knowledge_min_similarity: float | None = None
+    # The visitor session making this request, set by the backend (never by the AI). Order tools need it to count tries.
+    session_id: uuid.UUID | None = None
+    order_attempts: AttemptLog = field(default_factory=AttemptLog, repr=False)
+    # Which store cart belongs to this visitor session (Phase 9). The cart id never reaches the AI.
+    carts: CartStore = field(default_factory=CartStore, repr=False)
+    # Orders this visitor proved and the actions the assistant may PROPOSE (it has no way to confirm them).
+    verified: VerifiedOrders = field(default_factory=VerifiedOrders, repr=False)
+    actions: ActionService = field(default_factory=ActionService, repr=False)
+    support: SupportService = field(default_factory=SupportService, repr=False)
 
     @classmethod
     def for_project(
@@ -39,6 +52,7 @@ class ToolContext:
         allowed_tools: frozenset[str] | None = None,
         knowledge_limit: int | None = None,
         knowledge_min_similarity: float | None = None,
+        session_id: uuid.UUID | None = None,
     ) -> "ToolContext":
         """The context for a project the backend has resolved.
 
@@ -50,6 +64,7 @@ class ToolContext:
             allowed_tools=get_allowed_tools(project_id) if allowed_tools is None else allowed_tools,
             knowledge_limit=knowledge_limit,
             knowledge_min_similarity=knowledge_min_similarity,
+            session_id=session_id,
         )
 
     def commerce(self) -> CommerceAdapter:

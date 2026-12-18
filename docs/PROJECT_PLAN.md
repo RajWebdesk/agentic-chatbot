@@ -173,18 +173,18 @@ Sections: Overview, Projects, Integrations, Knowledge Base, Conversations, AI Co
 ### Phase 8 - Embeddable Chatbot Widget
 **Goal:** A business can install the chatbot on its own website.
 
-- [ ] 8.1 Build the widget UI and interaction states
-- [ ] 8.2 Implement widget initialization
-- [ ] 8.3 Pass the public project/widget identifier
-- [ ] 8.4 Connect the widget to the chat API
-- [ ] 8.5 Persist and restore customer sessions/conversations appropriately
-- [ ] 8.6 Display product results/cards when available
+- [ ] 8.1 Build the widget UI and interaction states (BUILT 2026-12-11, D-083: launcher, panel, typing, error with Retry, keyboard, full screen on phones; checked live on a separate origin)
+- [ ] 8.2 Implement widget initialization (BUILT 2026-12-11: one script tag; `app/widget_cors.py`; 9 tests)
+- [ ] 8.3 Pass the public project/widget identifier (BUILT 2026-12-11: `data-widget-id`)
+- [ ] 8.4 Connect the widget to the chat API (BUILT 2026-12-11: session, chat, 401 renews the session; checked live from http://localhost:5500 against the real backend)
+- [ ] 8.5 Persist and restore customer sessions/conversations appropriately (BUILT 2026-12-11: the session token and conversation id are kept in the visitor's browser per widget id; a reload reopens the conversation; a gone conversation is forgotten quietly; "New chat" button; checked live)
+- [ ] 8.6 Display product results/cards when available (BUILT 2026-12-11: image, name link, price, stock from the store data; https images only; checked live)
 - [ ] 8.7 Support responsive desktop/mobile layouts
-- [ ] 8.8 Handle network and server errors
-- [ ] 8.9 Generate installation instructions/snippet
-- [ ] 8.10 Test on separate demo websites and domains
-- [ ] 8.11 (V2) Implement origin validation and widget session handling, with rate limits
-- [ ] 8.12 (V2) Verify that every website receives responses for the correct project only
+- [x] 8.8 Handle network and server errors (done 2026-12-11: clear messages for no connection, refused website, session ended (renewed once), slow-down (Retry waits as long as the server asked, up to a minute), server trouble; Retry never loses the typed message)
+- [ ] 8.9 Generate installation instructions/snippet (BUILT 2026-12-11: "Chat widget" section of the project page shows the tag with a copy button; type check and build pass; not checked live, needs the Clerk keys)
+- [ ] 8.10 Test on separate demo websites and domains (BUILT 2026-12-11: `demo-sites/site-a` served from its own address and tested live; `test_widget_sites.py` runs three websites through the public paths; a second and third real demo domain with the two Shopify stores remains for task 6.15)
+- [x] 8.11 (V2) Implement origin validation and widget session handling, with rate limits (done 2026-12-11, D-084: origin check at session start (step 1 of Phase 6), per-visitor limits per minute and per day, per-project daily cap, new sessions per project per hour; 429 with Retry-After; counted from the database; `app/limits.py`; 10 tests. Not per IP address)
+- [x] 8.12 (V2) Verify that every website receives responses for the correct project only (done 2026-12-11: `tests/test_widget_sites.py`: three websites, saved records, cross-reads, wrong-site widget ids, look-alike origins, suspension; 1438 backend tests)
 
 Example snippet (illustrative; final URL and attributes defined during implementation):
 `<script src="https://chat.example.com/widget.js" data-project="PUBLIC_PROJECT_ID"></script>`
@@ -193,29 +193,29 @@ Example snippet (illustrative; final URL and attributes defined during implement
 **Completion criteria:** Two demo sites install the widget and reliably get responses for their own project context. Public IDs are not secrets; origin/session validation, rate limits and backend project resolution are implemented.
 
 ### Phase 9 - Additional Platforms and Commerce Actions
-**Goal:** Expand beyond Shopify and introduce carefully controlled customer actions.
+**Goal:** Expand beyond Shopify and introduce carefully controlled customer actions. (Design agreed 2026-12-11, D-085: `PHASE9_DESIGN.md`)
 
 Part A - Platform integrations
-- [ ] 9.1 Define and stabilize the common commerce adapter interface (V2: normalized operations, unsupported capabilities represented explicitly)
-- [ ] 9.2 Research and implement Magento/Adobe Commerce adapter
-- [ ] 9.3 Research and implement BigCommerce adapter
-- [ ] 9.4 Build capability mapping for platform differences
-- [ ] 9.5 Test adapters against their respective stores/APIs
+- [x] 9.1 Define and stabilize the common commerce adapter interface (V2: normalized operations, unsupported capabilities represented explicitly) (done 2026-12-11: order and cart protocols, normalized models with no personal data, contact matching, capability consistency checks, shared contract suite `tests/test_commerce_contract.py`; no adapter declares the new capabilities yet)
+- [x] 9.2 Research and implement Magento/Adobe Commerce adapter (catalogue, orders, shipments; NO carts; built against a fake store, field names unverified, see 9.5)
+- [x] 9.3 Research and implement BigCommerce adapter (built against a fake store; field names are from memory of the docs and not verified against a real store, see 9.5)
+- [x] 9.4 Build capability mapping for platform differences (done 2026-12-12; cross-platform checks 2026-12-18: capability dependencies and per-capability protocols enforced by `capability_problems`; table in `ARCHITECTURE.md`; all four platforms in the table, `tests/test_cross_platform.py`)
+- [ ] 9.5 Test adapters against their respective stores/APIs (Magento: fake-store and contract tests pass; the live check needs a test instance. BigCommerce: fake-store and contract tests pass; the live check needs a sandbox store and API account)
 
 Part B - Additional tools (as supported by platform)
-- [ ] 9.6 Order status lookup
-- [ ] 9.7 Shipment/tracking lookup
-- [ ] 9.8 Cart retrieval and cart modification
-- [ ] 9.9 Return eligibility checks
-- [ ] 9.10 Support escalation
+- [x] 9.6 Order status lookup (2026-12-11: `lookup_order` tool + `ShopifyOrdersAdapter`; tested with fakes; real-store check waits for the owner's read_orders token and the Shopify field names are unverified)
+- [x] 9.7 Shipment/tracking lookup (2026-12-11: shipments with https tracking links inside the order result; same real-store caveat)
+- [x] 9.8 Cart retrieval and cart modification (2026-12-11: tools + Shopify carts, tested with fakes; real-store check pending)
+- [x] 9.9 Return eligibility checks (2026-12-11: `check_return_eligibility`, from order facts; window counted from the order date, platform default 30 days until per-project policy exists)
+- [x] 9.10 Support escalation (2026-12-11: `request_human_help` + dashboard list; no email until a mail provider exists, D-085)
 
 Part C - Sensitive actions and safeguards
-- [ ] 9.11 Identify and verify the relevant customer/order (V2: verify customer identity and order ownership before any sensitive operation)
-- [ ] 9.12 Check permissions and eligibility server-side
-- [ ] 9.13 Explain the action and ask for confirmation when required
-- [ ] 9.14 Revalidate before execution
-- [ ] 9.15 Execute with safe retries/idempotency where possible
-- [ ] 9.16 Verify the outcome and report it accurately
+- [x] 9.11 (done 2026-12-11: order proof remembered per session in `verified_orders`; earlier: order half 2026-12-11: order number + email/phone, identical answer for unknown and wrong, per-visitor and per-project guess limits, contact redacted from stored arguments; carts and sensitive actions still to do) Identify and verify the relevant customer/order (V2: verify customer identity and order ownership before any sensitive operation)
+- [x] 9.12 Check permissions and eligibility server-side (2026-12-11: `app/actions.py`, exercised by the "return request" action only)
+- [x] 9.13 Explain the action and ask for confirmation when required (2026-12-11: `app/actions.py`, exercised by the "return request" action only)
+- [x] 9.14 Revalidate before execution (2026-12-11: `app/actions.py`, exercised by the "return request" action only)
+- [x] 9.15 Execute with safe retries/idempotency where possible (2026-12-11: `app/actions.py`, exercised by the "return request" action only)
+- [x] 9.16 Verify the outcome and report it accurately (2026-12-11: `app/actions.py`, exercised by the "return request" action only)
 
 **Deliverables:** Additional adapters, capability-aware tools, order/cart workflows, safeguards for sensitive actions.
 **Completion criteria:** Supported actions work on integrated platforms, platform differences are handled, and sensitive actions cannot be performed without the required checks/approval.

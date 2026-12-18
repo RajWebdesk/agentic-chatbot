@@ -187,7 +187,7 @@ def test_bad_shop_addresses_are_refused(bad):
 
 def test_an_unknown_platform_is_refused():
     with pytest.raises(StoreConnectionError):
-        normalise_shop_domain("magento", SHOP)
+        normalise_shop_domain("woocommerce", SHOP)
 
 
 def test_a_bad_address_saves_nothing(db, cipher):
@@ -227,7 +227,7 @@ def raw_insert(db: Session, **overrides):
 @pytest.mark.parametrize(
     "override",
     [{"shop_domain": "evil.com"}, {"shop_domain": "x.myshopify.com.evil.com"}, {"shop_domain": "X.myshopify.com"},
-     {"platform": "magento"}, {"status": "banana"}, {"key_version": 0}],
+     {"platform": "woocommerce"}, {"status": "banana"}, {"key_version": 0}],
 )
 def test_the_database_refuses_bad_values(db, override):
     with pytest.raises(IntegrityError):

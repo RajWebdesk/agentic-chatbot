@@ -85,7 +85,7 @@ def test_the_shopify_adapter_declares_its_capabilities():
 
     fake = FakeShopify()
     plain = ShopifyCommerceAdapter(make_client(fake))
-    assert plain.capabilities == frozenset(TODAY) and isinstance(plain, CommerceAdapter)
+    assert plain.capabilities == frozenset(TODAY | {Capability.CART_READ, Capability.CART_WRITE}) and isinstance(plain, CommerceAdapter)
     open_shop = ShopifyCommerceAdapter(make_client(fake), expose_quantities=True)
     assert Capability.EXACT_STOCK_QUANTITIES in open_shop.capabilities
     open_shop._inventory_allowed = False  # learned from a store whose token cannot read stock

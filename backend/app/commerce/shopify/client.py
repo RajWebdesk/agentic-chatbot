@@ -45,6 +45,10 @@ def shared_http_client() -> httpx2.Client:
 
 
 class ShopifyStorefrontClient:
+    _API_PATH = "api"  # https://<shop>/api/<version>/graphql.json
+    _TOKEN_HEADER = "Shopify-Storefront-Private-Token"
+    _SENDS_BUYER_IP = True
+
     def __init__(
         self,
         credentials: StoreCredentials,
@@ -61,7 +65,7 @@ class ShopifyStorefrontClient:
         # Check again, even though it was checked when saved: it is about to become a URL.
         self._domain = normalise_shop_domain("shopify", credentials.shop_domain)
         self._token = credentials.token
-        self._url = f"https://{self._domain}/api/{version}/graphql.json"
+        self._url = f"https://{self._domain}/{self._API_PATH}/{version}/graphql.json"
         self._http = http_client or shared_http_client()
         self._sleep = sleep
         # Shopify's own error text from the latest failed call. It is NEVER logged or shown to
@@ -70,7 +74,7 @@ class ShopifyStorefrontClient:
         self.last_error_messages: list[str] = []
 
     def __repr__(self) -> str:  # never show the token
-        return f"ShopifyStorefrontClient(domain={self._domain!r})"
+        return f"{type(self).__name__}(domain={self._domain!r})"
 
     @property
     def shop_domain(self) -> str:
@@ -88,9 +92,9 @@ class ShopifyStorefrontClient:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "Shopify-Storefront-Private-Token": self._token,
+            self._TOKEN_HEADER: self._token,
         }
-        if buyer_ip:  # Shopify wants the real buyer's address on server-side calls (Phase 8)
+        if buyer_ip and self._SENDS_BUYER_IP:  # Shopify wants the real buyer's address on server-side calls (Phase 8)
             headers["Shopify-Storefront-Buyer-IP"] = buyer_ip
         payload = json.dumps({"query": graphql, "variables": variables or {}}).encode("utf-8")
 
@@ -171,6 +175,19 @@ class ShopifyStorefrontClient:
         except httpx2.TransportError as exc:
             logger.warning("Could not reach Shopify (%s)", type(exc).__name__)
             raise StoreUnavailableError("The store could not be reached.") from exc
+
+
+class ShopifyAdminClient(ShopifyStorefrontClient):
+    """The same careful client, for the Admin API: used ONLY to read orders (Phase 9, D-085).
+
+    A different address path and a different token header, nothing else. Its token can read orders, which is far more
+    sensitive than the storefront token, so it is a separate credential, sealed under its own label, and this client is
+    used only by the order lookup. It never sends a buyer address.
+    """
+
+    _API_PATH = "admin/api"
+    _TOKEN_HEADER = "X-Shopify-Access-Token"
+    _SENDS_BUYER_IP = False
 
 
 def _parse_retry_after(value: str | None) -> float | None:

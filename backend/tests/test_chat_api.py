@@ -309,10 +309,12 @@ def test_history_with_bad_id_is_422(client: TestClient):
 # --- browser access (CORS) ---
 
 
-def test_cors_allows_posting_from_the_frontend_only(client: TestClient):
+def test_cors_allows_the_dashboard_api_from_the_frontend_only(client: TestClient):
+    # The three public chat paths are open to any website on purpose (the widget, D-083; see test_widget_cors.py).
+    # Every other path, such as the dashboard API, answers the configured frontend only.
     def preflight(origin: str):
         return client.options(
-            "/api/chat",
+            "/api/projects",
             headers={
                 "Origin": origin,
                 "Access-Control-Request-Method": "POST",

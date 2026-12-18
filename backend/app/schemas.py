@@ -36,12 +36,28 @@ class ProductCardOut(BaseModel):
     image_url: str | None = None
 
 
+class ActionOut(BaseModel):
+    """A proposed action waiting for the customer's button. Built from the stored pending action, never from the AI's words."""
+
+    id: uuid.UUID
+    kind: str
+    summary: str
+    expires_at: datetime
+
+
+class ActionResultOut(BaseModel):
+    status: Literal["executed", "cancelled", "expired", "refused", "failed", "executing", "closed"]
+    message: str
+    already: bool = False
+
+
 class ReplyOut(BaseModel):
     """What kind of reply this is and the data that goes with it (plan task 3.12, app/agent/reply_info.py)."""
 
     kind: Literal["answer", "clarification", "product_results", "tool_failure", "notice", "action_outcome"]
     products: list[ProductCardOut] = []
     error_code: str | None = None  # for tool_failure
+    actions: list[ActionOut] = []  # proposed actions waiting for the customer to press Confirm or Cancel
 
 
 class MessageOut(BaseModel):

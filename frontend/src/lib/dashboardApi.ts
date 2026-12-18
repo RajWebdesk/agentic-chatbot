@@ -69,6 +69,8 @@ export type ProjectSettings = {
   ai_top_p: number | null;
   knowledge_similarity_cutoff: number | null;
   knowledge_top_k: number | null;
+  enable_order_tools: boolean;
+  enable_cart_tools: boolean;
   updated_at: string;
 };
 
@@ -152,4 +154,21 @@ export type AIConfig = {
   max_output_tokens: number;
   history_messages: number;
   free_key_notice: boolean;
+};
+
+export type SupportRequestItem = {
+  id: string;
+  reason: string;
+  status: "open" | "handled";
+  created_at: string;
+  handled_at: string | null;
+  conversation_id: string | null;
+};
+export type ReturnRequestItem = {
+  id: string;
+  order_number: string;
+  reason: string;
+  created_at: string;
+  reviewed_at: string | null;
+  conversation_id: string | null;
 };

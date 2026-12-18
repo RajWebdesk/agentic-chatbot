@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 import httpx2
@@ -96,7 +97,85 @@ class FakeShopify:
             }})
         if "ProductById" in query:
             return graphql({"node": self.products.get(body["variables"]["id"])})
+        cart_answer = self._cart(query, body["variables"])
+        if cart_answer is not None:
+            return cart_answer
         return httpx2.Response(400, json={"errors": [{"message": "unknown query"}]})
+
+
+    # --- carts: a small stateful pretend Storefront cart (Phase 9) ---
+
+    def with_catalogue(self) -> "FakeShopify":
+        """Make this fake sell the three sample products, so search, details and carts all work."""
+        for node in (SNEAKERS, SLIPONS, RUNNING):
+            self.products[node["id"]] = node
+        self.search_results = lambda text: [SNEAKERS, SLIPONS, RUNNING]
+        return self
+
+    def _variant(self, gid: str) -> dict | None:
+        for product in self.products.values():
+            for variant in product["variants"]["nodes"]:
+                if variant["id"] == gid:
+                    return {**variant, "product": product}
+        return None
+
+    def _cart_node(self, cart_id: str) -> dict:
+        lines = []
+        for line in self.carts[cart_id]:
+            variant = self._variant(line["variant"])
+            lines.append({
+                "id": line["id"], "quantity": line["quantity"],
+                "cost": {"amountPerQuantity": variant["price"]},
+                "merchandise": {"id": variant["id"], "title": variant["title"], "product": {"title": variant["product"]["title"]}},
+            })
+        return {
+            "id": cart_id, "cost": {"subtotalAmount": {"currencyCode": "INR"}}, "lines": {"nodes": lines},
+            "checkoutUrl": f"https://{DOMAIN}/cart/c/{cart_id.split('/')[-1].split('?')[0]}" if lines else None,
+        }
+
+    def _cart(self, query: str, variables: dict) -> httpx2.Response | None:
+        if not hasattr(self, "carts"):
+            self.carts: dict[str, list[dict]] = {}
+        self.refuse_next_cart_change = getattr(self, "refuse_next_cart_change", False)
+        if "query Variants" in query:
+            return graphql({"nodes": [
+                {"id": i, "availableForSale": v["availableForSale"]} if (v := self._variant(i)) else None for i in variables["ids"]
+            ]})
+        if "query GetCart" in query:
+            cart_id = variables["id"]
+            return graphql({"cart": self._cart_node(cart_id) if cart_id in self.carts else None})
+        if not any(word in query for word in ("CartCreate", "CartAdd", "CartUpdate", "CartRemove")):
+            return None
+        key = next(k for k in ("cartCreate", "cartLinesAdd", "cartLinesUpdate", "cartLinesRemove") if k in query)
+        if self.refuse_next_cart_change:
+            self.refuse_next_cart_change = False
+            return graphql({key: {"cart": None, "userErrors": [{"message": "Not enough stock"}]}})
+        if key == "cartCreate":
+            cart_id = f"gid://shopify/Cart/c{len(self.carts) + 1}?key=k{len(self.carts) + 1}"
+            self.carts[cart_id] = []
+            self._add(cart_id, variables.get("lines") or [])
+        else:
+            cart_id = variables["id"]
+            if cart_id not in self.carts:
+                return graphql({key: {"cart": None, "userErrors": [{"message": "Cart not found"}]}})
+            if key == "cartLinesAdd":
+                self._add(cart_id, variables["lines"])
+            elif key == "cartLinesUpdate":
+                for change in variables["lines"]:
+                    next(l for l in self.carts[cart_id] if l["id"] == change["id"])["quantity"] = change["quantity"]
+            else:
+                self.carts[cart_id] = [l for l in self.carts[cart_id] if l["id"] not in variables["ids"]]
+        return graphql({key: {"cart": self._cart_node(cart_id), "userErrors": []}})
+
+    def _add(self, cart_id: str, lines: list[dict]) -> None:
+        for wanted in lines:
+            existing = next((l for l in self.carts[cart_id] if l["variant"] == wanted["merchandiseId"]), None)
+            if existing:
+                existing["quantity"] += wanted["quantity"]
+            else:
+                n = len(self.carts[cart_id]) + 1
+                self.carts[cart_id].append({"id": f"gid://shopify/CartLine/l{n}-{uuid.uuid4().hex[:6]}?cart={cart_id.split('/')[-1]}",
+                                            "variant": wanted["merchandiseId"], "quantity": wanted["quantity"]})
 
 
 def graphql(data: dict | None, errors: list[dict] | None = None, status: int = 200, headers: dict | None = None) -> httpx2.Response:
@@ -110,3 +189,51 @@ def make_client(fake: Callable, *, creds: StoreCredentials | None = None, sleep=
                 api_version: str | None = None) -> ShopifyStorefrontClient:
     http = httpx2.Client(transport=httpx2.MockTransport(fake))
     return ShopifyStorefrontClient(creds or credentials(), http_client=http, sleep=sleep, api_version=api_version)
+
+
+# ---- the Admin API (orders), Phase 9 -------------------------------------------------------------------------------
+
+ADMIN_TOKEN = "shpat_TEST_not_a_real_admin_token_5555"
+
+
+def order_node(number: str = "1001", *, email: str | None = "customer.one@example.test", phone: str | None = "+91 90000 00001",
+               tracking: bool = True, cancelled: bool = False) -> dict:
+    return {
+        "name": f"#{number}",
+        "createdAt": (datetime.now(timezone.utc) - timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%SZ"),  # relative: the return window must not run out
+        "cancelledAt": "2026-11-21T09:30:00Z" if cancelled else None,
+        "displayFulfillmentStatus": "FULFILLED" if tracking else "UNFULFILLED",
+        "displayFinancialStatus": "PAID",
+        "email": email,
+        "phone": phone,
+        "currentTotalPriceSet": {"shopMoney": {"amount": "3598.0", "currencyCode": "INR"}},
+        "lineItems": {"nodes": [{"title": "Trail Runner Shoes", "variantTitle": "Black / 9", "quantity": 2}]},
+        "fulfillments": [{
+            "displayStatus": "IN_TRANSIT",
+            "estimatedDeliveryAt": "2026-11-28T00:00:00Z",
+            "trackingInfo": [{"company": "Example Courier", "number": "EX123456789", "url": "https://track.example.test/EX123456789"}],
+        }] if tracking else [],
+    }
+
+
+class FakeAdmin:
+    """Pretends to be the Shopify Admin API. Answers an order search with the orders it was given."""
+
+    def __init__(self, nodes: list[dict] | None = None) -> None:
+        self.nodes = nodes if nodes is not None else [order_node()]
+        self.requests: list[dict[str, Any]] = []
+
+    def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        self.requests.append({"url": str(request.url), "headers": dict(request.headers), "variables": body["variables"], "raw": request.content.decode("utf-8")})
+        wanted = str(body["variables"].get("query", "")).removeprefix("name:")
+        return graphql({"orders": {"nodes": [n for n in self.nodes if wanted and wanted in n["name"]]}})
+
+
+def make_admin_client(fake: Callable | None = None):
+    from app.commerce.shopify.client import ShopifyAdminClient
+
+    http = httpx2.Client(transport=httpx2.MockTransport(fake or FakeAdmin()))
+    return ShopifyAdminClient(
+        StoreCredentials(PROJECT, "shopify", DOMAIN, "admin_read_orders", ADMIN_TOKEN), http_client=http, sleep=lambda s: None
+    )

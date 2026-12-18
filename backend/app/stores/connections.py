@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 
 _SHOPIFY_DOMAIN = re.compile(SHOPIFY_DOMAIN_PATTERN)
 _MAX_TOKEN_CHARS = 512
-SUPPORTED_PLATFORMS = ("shopify",)
+SUPPORTED_PLATFORMS = ("shopify", "bigcommerce", "magento")
+_BIGCOMMERCE_HASH = re.compile(r"[a-z0-9]{3,20}")
 
 
 class StoreConnectionError(Exception):
@@ -56,6 +57,18 @@ def normalise_shop_domain(platform: str, shop_domain: str) -> str:
     if platform not in SUPPORTED_PLATFORMS:
         raise StoreConnectionError(f"Unsupported platform: {platform!r}")
     cleaned = shop_domain.strip().lower()
+    if platform == "bigcommerce":  # the store hash, which becomes part of api.bigcommerce.com/stores/<hash>/
+        if not _BIGCOMMERCE_HASH.fullmatch(cleaned):
+            raise StoreConnectionError("The BigCommerce store hash must be 3 to 20 letters and digits (the part after /stores/ in the API path).")
+        return cleaned
+    if platform == "magento":  # a plain public host name; the rules (and why) are in app/commerce/magento/network.py
+        from app.commerce.magento.network import is_valid_magento_host
+
+        if not is_valid_magento_host(cleaned):
+            raise StoreConnectionError(
+                "The Magento store address must be just the host name, for example shop.example.com (no https://, no path, no port, no IP address)."
+            )
+        return cleaned
     if not _SHOPIFY_DOMAIN.fullmatch(cleaned) or len(cleaned) > 255:
         raise StoreConnectionError(
             "The shop address must look like your-store.myshopify.com (no https://, no path, no custom domain)."
@@ -162,6 +175,22 @@ def project_has_connected_store(
     return found is not None
 
 
+def project_allows_order_lookup(db: Session, project_id: uuid.UUID) -> bool:
+    """Can this project's store read orders? Shopify: the connection holds the separate order-reading token. BigCommerce and Magento: their
+    one token is used for orders too, so an active connection is enough (the merchant must have granted the orders
+    scope, and the switch in the dashboard decides whether the tools are offered). The token is not opened."""
+    return (
+        db.scalar(
+            select(StoreConnection.id).where(
+                StoreConnection.project_id == project_id,
+                StoreConnection.status == "active",
+                (StoreConnection.admin_encrypted_token.is_not(None)) | (StoreConnection.platform.in_(("bigcommerce", "magento"))),
+            )
+        )
+        is not None
+    )
+
+
 def disable_store_connection(db: Session, *, project_id: uuid.UUID) -> bool:
     """Switch a project's store off without deleting it. Returns whether one existed."""
     connection = db.scalar(select(StoreConnection).where(StoreConnection.project_id == project_id))
@@ -172,3 +201,50 @@ def disable_store_connection(db: Session, *, project_id: uuid.UUID) -> bool:
     db.flush()
     logger.info("store connection disabled (project=%s)", project_id)
     return True
+
+
+ADMIN_PLATFORM_LABEL = "shopify-admin"  # the admin token is sealed under this label, so it cannot be opened as the storefront token
+ADMIN_TOKEN_KIND = "admin_read_orders"
+
+
+def save_admin_token(db: Session, cipher: TokenCipher, *, project_id: uuid.UUID, token: str) -> uuid.UUID:
+    """Add (or replace) the order-reading Admin token of a project that ALREADY has a store connection."""
+    token = check_token(token)
+    connection = db.scalar(select(StoreConnection).where(StoreConnection.project_id == project_id))
+    if connection is None:
+        raise StoreConnectionError("Connect the store first, then add the order-reading token.")
+    domain = normalise_shop_domain(connection.platform, connection.shop_domain)
+    connection.admin_encrypted_token = cipher.encrypt(
+        token, project_id=project_id, platform=ADMIN_PLATFORM_LABEL, shop_domain=domain
+    )
+    connection.admin_key_version = cipher.key_version
+    connection.admin_updated_at = func.now()
+    db.flush()
+    logger.info("order-reading token saved (project=%s, shop=%s)", project_id, domain)
+    return connection.id
+
+
+def remove_admin_token(db: Session, *, project_id: uuid.UUID) -> bool:
+    connection = db.scalar(select(StoreConnection).where(StoreConnection.project_id == project_id))
+    if connection is None or connection.admin_encrypted_token is None:
+        return False
+    connection.admin_encrypted_token = None
+    connection.admin_key_version = None
+    connection.admin_updated_at = None
+    db.flush()
+    logger.info("order-reading token removed (project=%s)", project_id)
+    return True
+
+
+def load_admin_credentials(db: Session, cipher: TokenCipher, *, project_id: uuid.UUID) -> StoreCredentials | None:
+    """The order-reading credentials of this project's ACTIVE connection, or None if it has none."""
+    connection = db.scalar(
+        select(StoreConnection).where(StoreConnection.project_id == project_id, StoreConnection.status == "active")
+    )
+    if connection is None or connection.admin_encrypted_token is None:
+        return None
+    domain = normalise_shop_domain(connection.platform, connection.shop_domain)
+    token = cipher.decrypt(
+        connection.admin_encrypted_token, project_id=project_id, platform=ADMIN_PLATFORM_LABEL, shop_domain=domain
+    )
+    return StoreCredentials(project_id, connection.platform, domain, ADMIN_TOKEN_KIND, token)

@@ -329,7 +329,7 @@ def test_the_browser_may_send_the_two_new_headers(client):
             "Access-Control-Request-Headers": "x-widget-id,x-session-token,content-type",
         },
     )
-    assert response.status_code == 200
+    assert response.status_code in (200, 204)  # 204 from the widget layer (D-083), 200 from the frontend layer
     allowed = response.headers["access-control-allow-headers"].lower()
     assert "x-widget-id" in allowed and "x-session-token" in allowed
 

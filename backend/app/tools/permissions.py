@@ -10,8 +10,15 @@ import uuid
 from app.models import DEFAULT_PROJECT_ID
 
 ALL_TOOL_NAMES = frozenset(
-    {"search_products", "get_product_details", "compare_products", "check_inventory", "search_knowledge"}
+    {"search_products", "get_product_details", "compare_products", "check_inventory", "search_knowledge", "request_human_help"}
 )
+
+# Order lookup is NOT in the list above: it is added for a project only when its store connection holds the order-reading
+# token (Phase 9, D-085), so a merchant opts in by adding that token.
+ORDER_TOOL_NAMES = frozenset({"lookup_order", "check_return_eligibility", "request_return"})
+
+# Cart tools are offered only when the project's store platform can hold carts (Phase 9, task 9.8).
+CART_TOOL_NAMES = frozenset({"get_cart", "change_cart"})
 
 _ALLOWED_TOOLS: dict[uuid.UUID, frozenset[str]] = {
     DEFAULT_PROJECT_ID: ALL_TOOL_NAMES,

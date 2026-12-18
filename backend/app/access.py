@@ -28,12 +28,13 @@ class Permission(str, Enum):
     EDIT_SETTINGS = "edit_settings"  # settings, allowed websites, project name
     MANAGE_STORE = "manage_store"  # connect or change the store connection (dashboard, Phase 7)
     MANAGE_MEMBERS = "manage_members"  # add, remove and change members (admins may not touch owners: app/members.py)
+    HANDLE_REQUESTS = "handle_requests"  # mark support requests handled and return requests reviewed (every role)
     MANAGE_PROJECT = "manage_project"  # rotate the widget id, suspend or re-activate (and later delete) the project
 
 
 _ALL = frozenset(Permission)
 _ADMIN = _ALL - {Permission.MANAGE_PROJECT}
-_STAFF = frozenset({Permission.VIEW_PROJECT})
+_STAFF = frozenset({Permission.VIEW_PROJECT, Permission.HANDLE_REQUESTS})
 
 ROLE_PERMISSIONS: dict[str, frozenset[Permission]] = {
     "owner": _ALL,

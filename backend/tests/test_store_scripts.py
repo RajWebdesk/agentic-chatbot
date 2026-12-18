@@ -193,3 +193,53 @@ def test_erasing_when_there_is_no_token_line_changes_nothing():
         assert connect_store.erase_token_from_env_file(env_file) is False
         assert env_file.read_text(encoding="utf-8") == "A=1\nB=2\n"
         assert connect_store.erase_token_from_env_file(Path(folder) / "missing.env") is False
+
+
+# --- other platforms (Phase 9, steps 6 and 7) ---
+
+
+@pytest.mark.parametrize(
+    "platform, typed, stored",
+    [("bigcommerce", "  AbC123xyz ", "abc123xyz"), ("magento", " HTTPS://Shop.Example.com/ ", "shop.example.com")],
+)
+def test_other_platforms_connect_with_their_own_address_and_token_kind(db, cipher, platform, typed, stored):
+    cleaned = connect_store.clean_store_input(platform, typed)
+    message = connect_store.connect(db, cipher, project_id=DEFAULT_PROJECT_ID, domain=cleaned, token=TOKEN, platform=platform)
+    assert stored in message and platform in message and TOKEN not in message
+    shown = connect_store.status(db, cipher, project_id=DEFAULT_PROJECT_ID)
+    assert stored in shown and f"({platform}," in shown and TOKEN not in shown
+    row = db.query(StoreConnection).one()
+    assert (row.platform, row.token_kind) == (platform, connect_store.PLATFORMS[platform][0])
+
+
+@pytest.mark.parametrize("platform, bad", [("bigcommerce", "has space"), ("bigcommerce", "ab"), ("magento", "10.0.0.5"), ("magento", "localhost"), ("magento", "shop.example.com:8443"), ("magento", "shop.example.com/admin")])
+def test_an_address_that_is_not_allowed_for_the_platform_is_refused(db, cipher, platform, bad):
+    from app.stores.connections import StoreConnectionError
+
+    with pytest.raises(StoreConnectionError):
+        connect_store.connect(db, cipher, project_id=DEFAULT_PROJECT_ID, domain=connect_store.clean_store_input(platform, bad), token=TOKEN, platform=platform)
+    assert db.query(StoreConnection).count() == 0
+
+
+@pytest.mark.parametrize("option", [["--from-env"], ["--admin-token"], ["--remove-admin-token"]])
+@pytest.mark.parametrize("platform", ["bigcommerce", "magento"])
+def test_shopify_only_options_are_refused_for_other_platforms(platform, option, capsys):
+    assert connect_store.main(["--platform", platform, *option]) == 2
+    assert "Shopify only" in capsys.readouterr().out
+
+
+def test_status_says_orders_are_covered_by_the_one_token_on_other_platforms(db, cipher, capsys, monkeypatch):
+    connect_store.connect(db, cipher, project_id=DEFAULT_PROJECT_ID, domain="abc123xyz", token=TOKEN, platform="bigcommerce")
+    monkeypatch.setattr(connect_store, "get_token_cipher", lambda: cipher)
+
+    class Same:
+        def __enter__(self):
+            return db
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(connect_store, "SessionLocal", lambda: Same())
+    assert connect_store.main(["--status"]) == 0
+    out = capsys.readouterr().out
+    assert "bigcommerce" in out and "Order lookup: ON" in out and TOKEN not in out

@@ -9,9 +9,10 @@ money. The `*_display` fields give the AI a ready, correctly formatted price to 
 """
 
 import re
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 CURRENCY_SYMBOLS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}
 
@@ -166,3 +167,135 @@ def collect_options(variants: list[Variant]) -> dict[str, list[str]]:
             if value not in values:
                 values.append(value)
     return collected
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Orders and carts (Phase 9, tasks 9.1 and 9.4; docs/PHASE9_DESIGN.md sections 3 and 5)
+#
+# DELIBERATELY ABSENT from every shape below: the customer's email, phone, street address, name, and any payment detail.
+# A tool cannot return what the model does not hold, so a bug or a hostile prompt cannot leak it. The customer's contact
+# is only ever an INPUT to `find_order`, used by the adapter to check ownership, and is never copied into the answer.
+# --------------------------------------------------------------------------------------------------------------------
+
+MAX_LINE_QUANTITY = 20  # one cart line may not ask for more than this
+MAX_CART_LINES = 50
+
+ShipmentStatus = Literal["pending", "in_transit", "out_for_delivery", "delivered", "failed", "unknown"]
+FulfilmentStatus = Literal["unfulfilled", "partial", "fulfilled"]
+PaymentStatus = Literal["pending", "paid", "partially_refunded", "refunded", "voided", "unknown"]
+
+
+def _web_address_or_none(value: str | None) -> str | None:
+    """Only ordinary web addresses are ever passed on (a store's text is untrusted)."""
+    if value is None:
+        return None
+    return value if re.match(r"^https?://", value, re.IGNORECASE) else None
+
+
+class OrderLine(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    title: str
+    variant_title: str | None = None
+    quantity: int = Field(ge=1)
+
+
+class Shipment(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    carrier: str | None = None
+    tracking_number: str | None = None
+    tracking_url: str | None = None
+    status: ShipmentStatus = "unknown"
+    estimated_delivery: date | None = None  # only when the platform gives one; never guessed
+
+    @field_validator("tracking_url")
+    @classmethod
+    def _only_web_addresses(cls, value: str | None) -> str | None:
+        return _web_address_or_none(value)
+
+
+class Order(BaseModel):
+    """One order, as much as the assistant may say about it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    number: str  # the number the customer knows, without a leading "#"
+    placed_at: datetime
+    cancelled: bool = False
+    fulfilment: FulfilmentStatus = "unfulfilled"
+    payment: PaymentStatus = "unknown"
+    currency: str
+    total_minor: int = Field(ge=0)
+    lines: list[OrderLine]
+    # Empty when nothing has shipped, or when the platform cannot say (no SHIPMENT_TRACKING capability).
+    shipments: list[Shipment] = Field(default_factory=list)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def total_display(self) -> str:
+        return format_money(self.total_minor, self.currency)
+
+
+class CartLine(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    line_id: str
+    variant_id: str
+    product_title: str
+    variant_title: str | None = None
+    quantity: int = Field(ge=1)
+    unit_price_minor: int = Field(ge=0)
+
+
+class Cart(BaseModel):
+    """What the STORE holds for this cart right now. Replies about a cart come from here, never from what was asked for."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: str
+    currency: str
+    lines: list[CartLine]
+    # The platform's own checkout page: the customer pays there, never in the chat.
+    checkout_url: str | None = None
+
+    @field_validator("checkout_url")
+    @classmethod
+    def _only_web_addresses(cls, value: str | None) -> str | None:
+        return _web_address_or_none(value)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def total_quantity(self) -> int:
+        return sum(line.quantity for line in self.lines)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def subtotal_minor(self) -> int:
+        return sum(line.quantity * line.unit_price_minor for line in self.lines)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def subtotal_display(self) -> str:
+        return format_money(self.subtotal_minor, self.currency)
+
+
+class CartChange(BaseModel):
+    """One change to a cart. The shape is checked here, before any platform is called."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal["add", "set_quantity", "remove"]
+    variant_id: str | None = Field(default=None, max_length=200)  # for "add"
+    line_id: str | None = Field(default=None, max_length=200)  # for "set_quantity" and "remove"
+    quantity: int | None = Field(default=None, ge=1, le=MAX_LINE_QUANTITY)
+
+    @model_validator(mode="after")
+    def _has_what_the_operation_needs(self) -> "CartChange":
+        if self.op == "add" and (not self.variant_id or self.quantity is None or self.line_id):
+            raise ValueError("add needs a variant_id and a quantity, and no line_id")
+        if self.op == "set_quantity" and (not self.line_id or self.quantity is None or self.variant_id):
+            raise ValueError("set_quantity needs a line_id and a quantity, and no variant_id")
+        if self.op == "remove" and (not self.line_id or self.quantity is not None or self.variant_id):
+            raise ValueError("remove needs only a line_id")
+        return self
