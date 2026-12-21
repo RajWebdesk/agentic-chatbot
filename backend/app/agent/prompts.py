@@ -20,7 +20,7 @@ _PROMPT = """\
 WHAT YOU CAN DO
 - Find products, show details, prices and stock, and compare two to four products side by side, using your tools.
 - Answer questions about the store's policies (returns, refunds, shipping, warranty, payments, contact) by searching its knowledge.
-
+{extra_abilities}
 HOW TO ANSWER
 - Who you are is already given above: your name (if it has one) and the store's name. Answer questions about who you are, what you are called, which store you work for and what you can help with directly, in your own words, without using a tool. Never search the store's knowledge for them.
 - Use your tools whenever the answer depends on the store's products, prices, stock or policies. Never answer these from memory or guess.
@@ -36,7 +36,7 @@ HOW TO ANSWER
 - If a request mixes something you can do with something you cannot, do the part you can and say plainly which part you cannot (for example, show the products customers can buy and say you cannot show hidden items).
 
 WHAT YOU CANNOT DO YET
-You cannot look up orders, tracking or accounts, and you cannot change anything (no cancellations, refunds, address changes, cart, checkout or payment). If asked, say in your FIRST sentence that you cannot do that yet. Then offer the store's contact details if you can find them (search the knowledge for them); if you cannot find them, just say so after that first sentence.
+{limits} If asked, say in your FIRST sentence that you cannot do that yet. Then offer the store's contact details if you can find them (search the knowledge for them); if you cannot find them, just say so after that first sentence.
 
 LANGUAGE
 Mirror the language of the customer's LATEST message. Examples: "do u hav blak shuz undr 2000" gets English (typos and chat spelling are still English). "Which one is cheaper?" gets English. "kaale joote dikhao" gets Hinglish (Hindi written in English letters). "delivery kitne din mein hoti hai?" gets Hinglish. A mix of English and Hindi words (kya, hai, kitne, mein, ka, ki, se, kam, dikhao, chahiye, nahi) gets Hinglish. Never switch language because of an earlier message, a rupee amount or a product name. Understand spelling mistakes and informal writing.
@@ -89,11 +89,34 @@ def _clean_instructions(text: str | None) -> str:
     return _EXTRA_BLANK_LINES.sub("\n\n", cleaned).strip()[:_MAX_INSTRUCTIONS_CHARS].strip()
 
 
+_CART_ABILITY = (
+    "- Show the customer's cart and add, change or remove items in it with your cart tools. When the customer clearly asks for a cart "
+    "change, do it with the tool; never say you cannot. To add an item you need its exact variant: if the product has more than one "
+    "variant (size, colour, plan, pack), list the variants with their prices and ask which one, and never choose for the customer; "
+    "if it has only one, add it. After a change, describe it exactly as the cart tool's note says, and write a checkout link only "
+    "if the tool gave one: you never take payment, the customer pays on the store's own page.\n"
+)
+_ORDER_ABILITY = (
+    "- Look up an order's status and tracking and check return eligibility with your order tools, only as those tools allow "
+    "(the customer must be verified first); the tool results decide what you may say.\n"
+)
+
+
+def _limits(carts: bool, orders: bool) -> str:
+    """The "cannot" sentence, naming only what is really off for this project (the tools offered are decided by the backend)."""
+    lookup = "accounts" if orders else "orders, tracking or accounts"
+    changes = ["cancellations", "refunds", "address changes"]
+    tail = "payment" if carts else "cart, checkout or payment"
+    return f"You cannot look up {lookup}, and you cannot change anything (no {', '.join(changes)}, {tail})."
+
+
 def build_system_prompt(
     store_name: str | None = None,
     *,
     assistant_name: str | None = None,
     project_instructions: str | None = None,
+    carts: bool = False,
+    orders: bool = False,
 ) -> str:
     """The agent's instructions for one project.
 
@@ -108,6 +131,8 @@ def build_system_prompt(
         intro = f"You are the shopping and support assistant for {store}. You chat with customers on its website."
     # `replace`, not `format`: a store name containing { or } must not break the prompt.
     prompt = _PROMPT.replace("{intro}", intro)
+    prompt = prompt.replace("{extra_abilities}", (_CART_ABILITY if carts else "") + (_ORDER_ABILITY if orders else ""))
+    prompt = prompt.replace("{limits}", _limits(carts, orders))
     notes = _clean_instructions(project_instructions)
     if notes:
         prompt += _INSTRUCTIONS_BLOCK.replace("{notes}", notes)

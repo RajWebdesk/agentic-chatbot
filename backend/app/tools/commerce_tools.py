@@ -12,6 +12,7 @@ from typing import Any
 from app.commerce.adapter import Capability, CartNotFoundError, cart_reader, cart_writer, order_adapter, require_capability, supports
 from app.actions import ActionError
 from app.returns import check_return_eligibility
+from app.browser_cart import MAX_OPS_PER_REPLY, CartOp, numeric_variant_id
 from app.commerce.models import Cart, CartChange, SearchCriteria, format_money
 from app.tools.context import ToolContext
 from app.tools.errors import ToolNotFoundError
@@ -109,7 +110,17 @@ def get_product_details(args: GetProductDetailsArgs, context: ToolContext) -> di
     product = adapter.get_product(args.product_id)
     if product is None:
         raise ToolNotFoundError("No product with that id. Use search_products to find valid ids.")
-    return _cap_variants(product.model_dump(mode="json"))
+    data = _cap_variants(product.model_dump(mode="json"))
+    # Variant prices are stored in minor units (2495). Give each one as text too ("₹24.95"): that is what the assistant says to the
+    # customer, and the response check (app/agent/grounding.py) only accepts amounts that appear as text in a tool result.
+    for variant in data["variants"]:
+        variant["price_display"] = format_money(variant["price_minor"], product.currency)
+    if len(data["variants"]) > 1 and "note" not in data:
+        data["note"] = (
+            "This product has several variants (see variants, each with its own id, price and stock). If the customer wants to buy "
+            "or add it, list the variants with their prices and ask which one; never choose for them."
+        )
+    return data
 
 
 def check_inventory(args: CheckInventoryArgs, context: ToolContext) -> dict[str, Any]:
@@ -279,7 +290,83 @@ def _current_cart(context: ToolContext, reader) -> tuple[str | None, Cart | None
     return cart_id, cart
 
 
+# --- the shopper's own cart on a Shopify storefront (docs/BROWSER_CART_DESIGN.md) ---
+
+BROWSER_CART_NOTE = (
+    "This is the cart the customer sees on the store's website, as it was when they sent their message. Report these items, "
+    "quantities and prices and quote money exactly as shown. Tax, shipping and discounts are worked out at checkout, so do not "
+    "state a final amount. You cannot take payment: tell the customer to use their cart or the Checkout button the chat shows. "
+    "Do not write any link. Refer to cart lines by their line number."
+)
+BROWSER_CHANGE_NOTE = (
+    "These changes are being made in the customer's own cart on the store's website right now; the chat shows the store's "
+    "confirmation or an error under your message. Use the present tense (\"I'm adding it to your cart now\") and never \"I have added it\", "
+    "\"it is in your cart\" or \"done\", because the store may still refuse; do not state totals or the final contents, and do not write any link: tell the customer their cart will "
+    "show it and that the Checkout button in the chat takes them to pay."
+)
+
+
+def _browser_cart_for_the_ai(cart) -> dict[str, Any]:
+    subtotal = sum(line.unit_price_minor * line.quantity for line in cart.lines)
+    return {
+        "lines": [
+            {
+                "line": number,
+                "product": line.product_title,
+                "variant": line.variant_title if line.variant_title and line.variant_title != "Default Title" else None,
+                "quantity": line.quantity,
+                "unit_price": format_money(line.unit_price_minor, cart.currency),
+            }
+            for number, line in enumerate(cart.lines, start=1)
+        ],
+        "total_quantity": sum(line.quantity for line in cart.lines),
+        "subtotal": format_money(subtotal, cart.currency),
+    }
+
+
+def _browser_get_cart(context: ToolContext) -> dict[str, Any]:
+    cart = context.browser_cart
+    if cart is None or not cart.lines:
+        return {"cart": None, "note": "The customer's cart is empty. Offer to add items; use change_cart with op add."}
+    return {"cart": _browser_cart_for_the_ai(cart), "note": BROWSER_CART_NOTE}
+
+
+def _browser_change_cart(args: ChangeCartArgs, context: ToolContext) -> dict[str, Any]:
+    """Queue operations for the widget to run on the shopper's own cart. Nothing is sent to the store from here."""
+    cart = context.browser_cart
+    lines = cart.lines if cart else []
+    if len(context.cart_ops) + len(args.changes) > MAX_OPS_PER_REPLY:
+        raise ToolNotFoundError("Too many cart changes at once. Make fewer changes.")
+    queued: list[CartOp] = []
+    for item in args.changes:
+        if item.op == "add":
+            variant = numeric_variant_id(item.variant_id or "")
+            if variant is None:
+                raise ToolNotFoundError(
+                    "That variant id is not valid. Copy the exact variant id from the product's details; never invent one."
+                )
+            queued.append(CartOp(op="add", variant_id=variant, quantity=item.quantity or 1))
+            continue
+        if item.line is None or item.line > len(lines):
+            raise ToolNotFoundError(
+                "That cart line does not exist. Call get_cart to see the current lines and use their numbers."
+                if lines else "The cart is empty, so there is nothing to change. Add an item first."
+            )
+        queued.append(CartOp(op="change", key=lines[item.line - 1].key, quantity=0 if item.op == "remove" else item.quantity or 1))
+    context.cart_ops.extend(queued)  # only after every change was accepted
+    return {
+        "status": "sent to the customer's browser",
+        "changes": [
+            {"op": "add" if op.op == "add" else ("remove" if op.quantity == 0 else "set_quantity"), "quantity": op.quantity}
+            for op in queued
+        ],
+        "note": BROWSER_CHANGE_NOTE,
+    }
+
+
 def get_cart(args: GetCartArgs, context: ToolContext) -> dict[str, Any]:
+    if context.browser_cart is not None:
+        return _browser_get_cart(context)
     reader = cart_reader(context.commerce())
     _, cart = _current_cart(context, reader)
     if cart is None or not cart.lines:
@@ -290,6 +377,8 @@ def get_cart(args: GetCartArgs, context: ToolContext) -> dict[str, Any]:
 def change_cart(args: ChangeCartArgs, context: ToolContext) -> dict[str, Any]:
     """Add, change or remove items in THIS visitor's cart. The cart is chosen by the backend from the visitor session; the
     AI never names a cart. The store's own answer after the change is what is reported back."""
+    if context.browser_cart is not None:
+        return _browser_change_cart(args, context)
     writer = cart_writer(context.commerce())
     if context.session_id is None:
         raise ToolNotFoundError("A cart cannot be used in this chat.")

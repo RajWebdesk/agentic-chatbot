@@ -77,6 +77,16 @@ def project_store_has_carts(project_id: uuid.UUID) -> bool:
         return False
 
 
+def project_store_is_shopify(project_id: uuid.UUID) -> bool:
+    """Is this project's store a Shopify store? Only then may the chat use the shopper's own cart from the browser."""
+    from app.commerce.shopify.adapter import ShopifyCommerceAdapter
+
+    try:
+        return isinstance(get_commerce_adapter(project_id), ShopifyCommerceAdapter)
+    except CommerceError:
+        return False
+
+
 def _connected_store(project_id, session_factory, cipher_factory, http_client) -> CommerceAdapter | None:
     with session_factory() as db:
         rls.use(db, project_id=project_id)

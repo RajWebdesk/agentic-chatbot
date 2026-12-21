@@ -24,7 +24,7 @@ from app.models import Conversation, Message, ToolCall
 from app.project_context import ProjectContext
 from app.sessions import ResolvedSession
 from app.stores.connections import project_allows_order_lookup
-from app.commerce.factory import project_store_has_carts
+from app.commerce.factory import project_store_has_carts, project_store_is_shopify
 from app.tools.permissions import ALL_TOOL_NAMES, CART_TOOL_NAMES, ORDER_TOOL_NAMES
 from app.actions import ActionService
 from app.support import SupportService
@@ -136,6 +136,8 @@ def chat(
 
     # Both need the merchant's switch AND the real ability (a cart-capable store; the order-reading token).
     carts_allowed = visitor.enable_cart_tools and project_store_has_carts(project_id)
+    # The shopper's own cart (sent by the widget on a Shopify storefront) replaces the separate chat cart, but only for a Shopify store.
+    browser_cart = body.browser_cart if carts_allowed and body.browser_cart is not None and project_store_is_shopify(project_id) else None
     orders_allowed = visitor.enable_order_tools and project_allows_order_lookup(db, project_id)  # a merchant opts in by adding the order-reading token
     db.rollback()  # ends the read-only transaction so no connection is held during the AI call
 
@@ -148,6 +150,7 @@ def chat(
         | (ORDER_TOOL_NAMES if orders_allowed else frozenset())
         | (CART_TOOL_NAMES if carts_allowed else frozenset()),
         session_id=visitor.session_id,
+        browser_cart=browser_cart,
         knowledge_limit=visitor.knowledge_top_k,
         knowledge_min_similarity=visitor.knowledge_similarity_cutoff,
     )
@@ -162,6 +165,8 @@ def chat(
             visitor.business_name,
             assistant_name=visitor.assistant_name,
             project_instructions=visitor.project_instructions,
+            carts=carts_allowed,
+            orders=orders_allowed,
         ),
     )
     latency_ms = round((time.perf_counter() - started) * 1000)  # the whole answer: AI and tools together
@@ -266,6 +271,7 @@ def chat(
         conversation_id=conversation_id,
         user_message=MessageOut.model_validate(user_row),
         assistant_message=assistant_out,
+        cart_ops=list(tool_context.cart_ops),
     )
 
 

@@ -89,3 +89,28 @@ def test_the_prompt_says_who_you_are_can_be_answered_without_a_tool():
     prompt = build_system_prompt("Skate", assistant_name="Morph")
     assert "You are Morph, the shopping and support assistant for Skate." in prompt
     assert "without using a tool" in prompt and "Never search the store's knowledge for them" in prompt
+
+
+def test_the_cannot_sentence_follows_the_tools_that_are_on():
+    off = build_system_prompt()
+    assert "no cancellations, refunds, address changes, cart, checkout or payment" in off
+    assert "cart tools" not in off
+
+    carts = build_system_prompt(carts=True)
+    assert "cart tools" in carts and "checkout link" in carts
+    assert "cart, checkout or payment" not in carts and "address changes, payment" in carts
+    assert "You cannot look up orders, tracking or accounts" in carts  # orders are still off
+
+    orders = build_system_prompt(orders=True)
+    assert "order tools" in orders and "You cannot look up accounts," in orders
+    assert "You cannot look up orders" not in orders
+
+    both = build_system_prompt(carts=True, orders=True)
+    assert "{" not in both and "}" not in both
+    assert len(both) < 5200
+
+
+def test_cart_prompt_tells_the_assistant_to_act_and_to_ask_which_variant():
+    prompt = build_system_prompt(carts=True)
+    assert "never say you cannot" in prompt
+    assert "ask which one" in prompt and "never choose for the customer" in prompt

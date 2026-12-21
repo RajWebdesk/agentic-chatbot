@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulated Shopify storefront (cart test)</title>
+  <style>
+    body{font-family:Georgia,serif;margin:2rem;color:#222;max-width:46rem}
+    h1{color:#7a3e00}
+    /* The same kind of rule Shopify's own theme has: it hides empty elements, which once hid the chat widget. */
+    div:empty{display:none}
+    #cart{border:1px solid #ccc;border-radius:8px;padding:1rem;margin-top:1rem}
+    code{background:#f4f1ea;padding:0 .25rem}
+  </style>
+</head>
+<body>
+  <h1>Simulated Shopify storefront</h1>
+  <p>A pretend store page for testing the chat's cart without a real theme. It defines <code>window.Shopify</code> and answers
+  <code>/cart.js</code>, <code>/cart/add.js</code> and <code>/cart/change.js</code> inside the page, keeping the cart in
+  <code>localStorage</code>, exactly like the real endpoints do with the shopper's cookie. The variants are the ones of the
+  development store, so the assistant's real product details can be added here.</p>
+  <div id="cart"><strong>Cart (<span id="count">0</span>)</strong><ul id="items"></ul><button id="clear" type="button">Empty cart</button></div>
+
+  <script>
+    window.Shopify = { currency: { active: "INR" }, routes: { root: "/" } };
+
+    var VARIANTS = {
+      "68540655829236": { product_title: "Selling Plans Ski Wax", variant_title: "Selling Plans Ski Wax", price: 2495 },
+      "68540655862004": { product_title: "Selling Plans Ski Wax", variant_title: "Special Selling Plans Ski Wax", price: 4995 },
+      "68540655894772": { product_title: "Selling Plans Ski Wax", variant_title: "Sample Selling Plans Ski Wax", price: 995 }
+    };
+    var STORE = "demo.cart";
+    function load() { try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch (e) { return []; } }
+    function save(items) { localStorage.setItem(STORE, JSON.stringify(items)); draw(); }
+    function asCart(items) {
+      return { currency: "INR", item_count: items.reduce(function (n, i) { return n + i.quantity; }, 0), items: items.map(function (i) {
+        return { key: i.key, id: Number(i.id), variant_id: Number(i.id), quantity: i.quantity, product_title: i.product_title, variant_title: i.variant_title, price: i.price, final_price: i.price };
+      }) };
+    }
+    function draw() {
+      var cart = asCart(load());
+      document.getElementById("count").textContent = cart.item_count;
+      var list = document.getElementById("items");
+      list.textContent = "";
+      cart.items.forEach(function (i) {
+        var li = document.createElement("li");
+        li.textContent = i.quantity + " × " + i.variant_title + " (₹" + (i.price / 100).toFixed(2) + ")";
+        list.appendChild(li);
+      });
+    }
+    document.getElementById("clear").addEventListener("click", function () { save([]); });
+    draw();
+
+    // The store's own cart endpoints, simulated.
+    var realFetch = window.fetch.bind(window);
+    function json(status, body) { return Promise.resolve(new Response(JSON.stringify(body), { status: status, headers: { "Content-Type": "application/json" } })); }
+    window.fetch = function (url, init) {
+      var path = typeof url === "string" ? url : url.url;
+      var method = ((init && init.method) || "GET").toUpperCase();
+      var body = init && init.body ? JSON.parse(init.body) : null;
+      var items = load();
+      if (path === "/cart.js") return json(200, asCart(items));
+      if (path === "/cart/add.js" && method === "POST") {
+        var wanted = body.items[0], variant = VARIANTS[String(wanted.id)];
+        if (!variant) return json(404, { status: 404, message: "Cart Error", description: "Cannot find variant" });
+        var line = items.filter(function (i) { return i.id === String(wanted.id); })[0];
+        if (line) line.quantity += wanted.quantity;
+        else items.push({ key: wanted.id + ":" + Math.random().toString(36).slice(2, 10), id: String(wanted.id), quantity: wanted.quantity, product_title: variant.product_title, variant_title: variant.variant_title, price: variant.price });
+        save(items);
+        return json(200, { items: [wanted] });
+      }
+      if (path === "/cart/change.js" && method === "POST") {
+        var target = items.filter(function (i) { return i.key === body.id; })[0];
+        if (!target) return json(422, { status: 422, message: "Cart Error", description: "Cannot find line item" });
+        target.quantity = body.quantity;
+        save(items.filter(function (i) { return i.quantity > 0; }));
+        return json(200, asCart(load()));
+      }
+      return realFetch(url, init);
+    };
+  </script>
+  <script src="http://localhost:3000/widget.js" data-widget-id="wid_qLZ5Owmh3jHiIbq6UhjWKw" data-api-url="http://localhost:8000" defer></script>
+</body>
+</html>

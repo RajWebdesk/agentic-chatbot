@@ -134,9 +134,10 @@
     });
   }
 
-  function sendMessage(text, conversationId) {
+  function sendMessage(text, conversationId, cart) {
     var body = { message: text };
     if (conversationId) body.conversation_id = conversationId;
+    if (cart) body.browser_cart = cart;
     return withSession("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   }
 
@@ -148,6 +149,94 @@
 
   function getHistory(conversationId) {
     return withSession("/api/conversations/" + encodeURIComponent(conversationId) + "/messages", { method: "GET", headers: {} });
+  }
+
+  // ---------------------------------------------------------------- the shopper's own cart (Shopify storefronts only)
+  // On a Shopify store this widget runs on the store's own website, so it can read and change the cart the shopper sees through
+  // Shopify's cart endpoints, with the shopper's own cookie. The backend never touches that cart: it receives a small snapshot with
+  // each message and answers with operations that run here. Anywhere else (no `window.Shopify`) none of this happens and the
+  // assistant falls back to a cart of its own. See docs/BROWSER_CART_DESIGN.md.
+  function shopRoot() {
+    var root = window.Shopify && window.Shopify.routes && window.Shopify.routes.root;
+    return typeof root === "string" && root.charAt(0) === "/" ? root : "/";
+  }
+
+  function cartFetch(path, init, timeoutMs) {
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, timeoutMs || 6000) : null;
+    var options = { method: init.method || "GET", credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } };
+    if (init.body) { options.body = init.body; options.headers["Content-Type"] = "application/json"; }
+    if (controller) options.signal = controller.signal;
+    return fetch(shopRoot() + path, options)
+      .then(function (response) {
+        return response.json().then(
+          function (body) { return { ok: response.ok, body: body }; },
+          function () { return { ok: response.ok, body: null }; }
+        );
+      })
+      .then(
+        function (value) { if (timer) clearTimeout(timer); return value; },
+        function (error) { if (timer) clearTimeout(timer); throw error; }
+      );
+  }
+
+  function cartSnapshot(cart) {
+    var currency = String(cart.currency || (window.Shopify && window.Shopify.currency && window.Shopify.currency.active) || "").toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) return null;
+    var seen = {};
+    var lines = [];
+    (cart.items || []).forEach(function (item) {
+      var key = String(item.key || "").slice(0, 200);
+      var variant = String(item.variant_id || item.id || "");
+      if (!key || seen[key] || !/^\d{1,20}$/.test(variant) || lines.length >= 50) return; // anything odd is left out, never sent
+      seen[key] = true;
+      var price = Math.round(Number(item.final_price != null ? item.final_price : item.price));
+      lines.push({
+        key: key,
+        variant_id: variant,
+        product_title: String(item.product_title || item.title || "").slice(0, 200),
+        variant_title: String(item.variant_title || "").slice(0, 200),
+        quantity: Math.max(1, Math.min(10000, parseInt(item.quantity, 10) || 1)),
+        unit_price_minor: isFinite(price) && price >= 0 && price <= 1e10 ? price : 0
+      });
+    });
+    return { currency: currency, lines: lines };
+  }
+
+  // The cart as the page shows it right now, or null (not a Shopify page, or the cart could not be read): then no snapshot is sent.
+  function readBrowserCart() {
+    if (!window.Shopify || typeof fetch !== "function") return Promise.resolve(null);
+    return cartFetch("cart.js", {}, 4000).then(
+      function (result) { return result.ok && result.body ? cartSnapshot(result.body) : null; },
+      function () { return null; }
+    );
+  }
+
+  // Runs the operations the assistant asked for, one after another, and stops at the first one the store refuses.
+  // Resolves to { ok, message, count }.
+  function runCartOps(ops) {
+    var failure = null;
+    var chain = Promise.resolve();
+    ops.slice(0, 10).forEach(function (op) {
+      chain = chain.then(function () {
+        if (failure) return null;
+        var valid = op && Number.isInteger(op.quantity) && op.quantity >= 0 && op.quantity <= 20 &&
+          ((op.op === "add" && Number.isInteger(op.variant_id)) || (op.op === "change" && typeof op.key === "string" && op.key));
+        if (!valid) { failure = "That change could not be made."; return null; }
+        var path = op.op === "add" ? "cart/add.js" : "cart/change.js";
+        var body = op.op === "add" ? { items: [{ id: op.variant_id, quantity: op.quantity }] } : { id: op.key, quantity: op.quantity };
+        return cartFetch(path, { method: "POST", body: JSON.stringify(body) }).then(function (result) {
+          if (!result.ok) {
+            var text = result.body && (result.body.description || result.body.message);
+            failure = typeof text === "string" && text ? text.slice(0, 200) : "The store would not make that change.";
+          }
+        });
+      });
+    });
+    return chain
+      .catch(function () { failure = failure || "Could not reach the store's cart. Please try again."; })
+      .then(function () { return cartFetch("cart.js", {}, 4000).then(function (r) { return r.ok && r.body ? r.body.item_count : null; }, function () { return null; }); })
+      .then(function (count) { return { ok: !failure, message: failure, count: count }; });
   }
 
   // ---------------------------------------------------------------- drawing an answer safely (links, bold, bullets only)
@@ -242,6 +331,7 @@
     ".action button:disabled{opacity:.5;cursor:not-allowed}" +
     ".action button:focus-visible{outline:3px solid #f5a524;outline-offset:2px}" +
     ".status{align-self:flex-start;font-size:13px;color:#52606d;padding:2px 4px}" +
+    ".status a{color:" + COLOR + "}" +
     ".error{align-self:stretch;background:#fdecea;border:1px solid #f5b5ae;color:#8a1c12;border-radius:10px;padding:9px 12px;font-size:13px}" +
     ".retry{margin-top:6px;border:1px solid #8a1c12;background:#fff;color:#8a1c12;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:13px}" +
     "form{display:flex;gap:8px;padding:10px;border-top:1px solid #dde3ea;background:#fff;align-items:flex-end}" +
@@ -261,6 +351,10 @@
   function start() {
     var host = document.createElement("div");
     host.setAttribute("data-webdesk-chat", "");
+    // Everything lives in the Shadow DOM, so the host has no ordinary children and counts as ":empty". Many store themes hide
+    // empty elements (for example "div:empty { display: none }" in Shopify's base.css), which would hide the whole widget.
+    // An inline !important style beats any page stylesheet rule, important or not.
+    host.style.setProperty("display", "block", "important");
     var root = host.attachShadow({ mode: "open" });
     var style = document.createElement("style");
     style.textContent = CSS;
@@ -438,19 +532,47 @@
       );
     }
 
+    // Runs the assistant's cart operations on the shopper's own cart and shows what the store said, with links to the cart and checkout.
+    function cartUpdate(ops) {
+      var note = el("div", "status", "Updating your cart…");
+      note.setAttribute("role", "status");
+      log.appendChild(note);
+      scroll();
+      runCartOps(ops).then(function (outcome) {
+        note.textContent = "";
+        if (!outcome.ok) { note.className = "error"; note.setAttribute("role", "alert"); } // the store refused: shown like any error
+        var text = outcome.ok
+          ? "Your cart was updated" + (typeof outcome.count === "number" ? " and now has " + outcome.count + (outcome.count === 1 ? " item." : " items.") : ".")
+          : "I could not update your cart: " + outcome.message;
+        note.appendChild(document.createTextNode(text + " "));
+        note.appendChild(link("View cart", location.origin + shopRoot() + "cart"));
+        note.appendChild(document.createTextNode(" · "));
+        note.appendChild(link("Checkout", location.origin + shopRoot() + "checkout"));
+        if (outcome.ok) note.appendChild(document.createTextNode(" (if the cart icon has not changed, refresh the page)"));
+        scroll();
+      });
+    }
+
     function deliver(text, userNode) {
       setBusy(true);
       var typing = el("div", "status", "Assistant is typing…");
       typing.setAttribute("role", "status");
       log.appendChild(typing);
       scroll();
-      sendMessage(text, conversationId).then(
+      readBrowserCart().then(function (cart) {
+        // A snapshot the backend cannot accept must never stop the chat: try once more without it.
+        return sendMessage(text, conversationId, cart).catch(function (error) {
+          if (cart && error.status === 422) return sendMessage(text, conversationId, null);
+          throw error;
+        });
+      }).then(
         function (result) {
           typing.remove();
           conversationId = result.conversation_id;
           save(CONVERSATION_KEY, conversationId);
           userNode.classList.remove("failed");
           assistantMessage(result.assistant_message);
+          if (result.cart_ops && result.cart_ops.length && window.Shopify) cartUpdate(result.cart_ops);
           setBusy(false);
           input.focus();
         },

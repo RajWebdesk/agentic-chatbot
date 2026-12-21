@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 
+from app.browser_cart import BrowserCart, CartOp
 from app.config import settings
 from app.validators import reject_nul
 
@@ -23,6 +24,8 @@ class ChatRequest(BaseModel):
     message: UserMessageText
     # Omit to start a new conversation; send an earlier id to continue one.
     conversation_id: uuid.UUID | None = None
+    # The shopper's own cart as the store's page shows it (Shopify storefronts only; docs/BROWSER_CART_DESIGN.md). Untrusted.
+    browser_cart: BrowserCart | None = None
 
 
 class ProductCardOut(BaseModel):
@@ -74,6 +77,8 @@ class ChatResponse(BaseModel):
     conversation_id: uuid.UUID
     user_message: MessageOut
     assistant_message: MessageOut
+    # Cart operations for the widget to run on the shopper's own cart now. Never saved: reloading a chat does not repeat them.
+    cart_ops: list[CartOp] = []
 
 
 class ConversationMessages(BaseModel):

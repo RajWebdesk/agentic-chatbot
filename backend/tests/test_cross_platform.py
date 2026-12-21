@@ -203,7 +203,8 @@ def test_what_a_platform_cannot_do_is_said_plainly_and_changes_nothing(any_world
     if Capability.ORDER_LOOKUP not in adapter.capabilities:
         assert not world.db.scalars(select(VerifiedOrder)).all()
     if Capability.CART_WRITE not in adapter.capabilities:
-        assert not world.db.scalars(select(VisitorCart)).all()
+        # Only this test's own project: carts left in a development database by live chats must not matter.
+        assert not world.db.scalars(select(VisitorCart).where(VisitorCart.project_id == world.context.project_id)).all()
 
 
 def test_no_platform_is_asked_for_a_return_it_cannot_look_up(db):

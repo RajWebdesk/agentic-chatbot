@@ -9,6 +9,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from app.browser_cart import BrowserCart, CartOp
 from app.carts import CartStore
 from app.commerce.adapter import CommerceAdapter
 from app.commerce.factory import get_commerce_adapter
@@ -43,6 +44,10 @@ class ToolContext:
     verified: VerifiedOrders = field(default_factory=VerifiedOrders, repr=False)
     actions: ActionService = field(default_factory=ActionService, repr=False)
     support: SupportService = field(default_factory=SupportService, repr=False)
+    # The shopper's own cart as their browser showed it with this message (Shopify storefronts), and the operations the cart
+    # tools queue for the widget to run on it. When `browser_cart` is set the cart tools use it instead of a server-side cart.
+    browser_cart: BrowserCart | None = None
+    cart_ops: list[CartOp] = field(default_factory=list, repr=False)
 
     @classmethod
     def for_project(
@@ -53,6 +58,7 @@ class ToolContext:
         knowledge_limit: int | None = None,
         knowledge_min_similarity: float | None = None,
         session_id: uuid.UUID | None = None,
+        browser_cart: BrowserCart | None = None,
     ) -> "ToolContext":
         """The context for a project the backend has resolved.
 
@@ -65,6 +71,7 @@ class ToolContext:
             knowledge_limit=knowledge_limit,
             knowledge_min_similarity=knowledge_min_similarity,
             session_id=session_id,
+            browser_cart=browser_cart,
         )
 
     def commerce(self) -> CommerceAdapter:

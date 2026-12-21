@@ -4,6 +4,11 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
+### Changed (2026-12-21 live Shopify test; D-090)
+- The assistant now uses the shopper's OWN cart on a Shopify storefront (`app/browser_cart.py`, `browser_cart` in the chat request, `cart_ops` in the response, widget `readBrowserCart` and `runCartOps`; `docs/BROWSER_CART_DESIGN.md`). Simulated store page: `demo-sites/site-a/shopify-cart-demo.html`.
+- `widget.js` is no longer hidden by themes that hide empty elements (`div:empty`). The system prompt now lists cart and order abilities only when those tools are on for the project (it used to say "you cannot change the cart" always). Product details give every variant a text price and ask which variant when there are several (the response check only accepts amounts that appear as text).
+- `.github/workflows/checks.yml` runs `scripts/check_all.py` on GitHub (not yet run there).
+
 ### Added (Phase 10, step 6, preparation: deployment guide)
 - `docs/DEPLOYMENT.md`: host-independent guide (what runs where, database and limited-role login, secrets, settings, deploy and roll back, backups, scheduled jobs) and `backend/.env.production.example` (every production setting, names only). No provider chosen yet; nothing deployed.
 
