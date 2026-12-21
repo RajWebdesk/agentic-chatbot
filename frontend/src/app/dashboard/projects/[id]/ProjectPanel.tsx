@@ -44,6 +44,8 @@ export default function ProjectPanel() {
   const project = loaded && loaded.id === id ? loaded : null;
   const problem = actionProblem ?? (failure && failure.id === id ? failure.message : null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Which section the last action came from, so its message is shown right under that section's heading (not far away at the top).
+  const [area, setArea] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -57,9 +59,10 @@ export default function ProjectPanel() {
   }, [api, id, isLoaded, isSignedIn]);
 
   const run = useCallback(
-    async (action: () => Promise<ProjectDetail>, done: string) => {
+    async (action: () => Promise<ProjectDetail>, done: string, where: string | null = null) => {
       setActionProblem(null);
       setNotice(null);
+      setArea(where);
       try {
         setLoaded(await action());
         setNotice(done);
@@ -74,6 +77,13 @@ export default function ProjectPanel() {
   if (!project) return <p>Loading project…</p>;
 
   const role = project.my_role;
+  const feedback = (where: string) =>
+    area === where && (
+      <>
+        {problem && <p role="alert">{problem}</p>}
+        {notice && <p role="status">{notice}</p>}
+      </>
+    );
   const rename = () => {
     const name = window.prompt("New project name", project.name)?.trim();
     if (name && name !== project.name) void run(() => api<ProjectDetail>(`/api/projects/${id}`, jsonInit("PATCH", { name })), "Renamed.");
@@ -104,8 +114,8 @@ export default function ProjectPanel() {
           </span>
         ))}
       </nav>
-      {problem && <p role="alert">{problem}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {area === null && problem && <p role="alert">{problem}</p>}
+      {area === null && notice && <p role="status">{notice}</p>}
 
       <h2 id="conversations">Conversations</h2>
       <p>
@@ -119,26 +129,29 @@ export default function ProjectPanel() {
       <RequestsSection projectId={project.id} />
 
       <h2 id="settings">Settings</h2>
+      {feedback("settings")}
       <SettingsForm
         key={project.settings.updated_at}
         settings={project.settings}
         editable={canEdit(role)}
         onSave={(changes) =>
-          run(() => api<ProjectDetail>(`/api/projects/${id}/settings`, jsonInit("PATCH", changes)), "Settings saved.")
+          run(() => api<ProjectDetail>(`/api/projects/${id}/settings`, jsonInit("PATCH", changes)), "Settings saved.", "settings")
         }
       />
 
       <h2 id="abilities">Assistant abilities</h2>
+      {feedback("abilities")}
       <AbilitiesSection
         key={project.settings.updated_at}
         settings={project.settings}
         editable={canEdit(role)}
         onSave={(changes) =>
-          run(() => api<ProjectDetail>(`/api/projects/${id}/settings`, jsonInit("PATCH", changes)), "Abilities saved.")
+          run(() => api<ProjectDetail>(`/api/projects/${id}/settings`, jsonInit("PATCH", changes)), "Abilities saved.", "abilities")
         }
       />
 
       <h2 id="websites">Allowed websites</h2>
+      {feedback("websites")}
       <OriginsEditor
         origins={project.origins}
         editable={canEdit(role)}
@@ -146,13 +159,13 @@ export default function ProjectPanel() {
           run(async () => {
             await api(`/api/projects/${id}/origins`, jsonInit("POST", { origin }));
             return api<ProjectDetail>(`/api/projects/${id}`);
-          }, "Website added.")
+          }, "Website added.", "websites")
         }
         onRemove={(originId) =>
           run(async () => {
             await api(`/api/projects/${id}/origins/${originId}`, { method: "DELETE" });
             return api<ProjectDetail>(`/api/projects/${id}`);
-          }, "Website removed.")
+          }, "Website removed.", "websites")
         }
       />
 

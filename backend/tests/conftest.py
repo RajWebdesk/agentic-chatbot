@@ -20,6 +20,7 @@ os.environ["TOKEN_ENCRYPTION_KEY"] = ""  # tests make their own throwaway keys
 os.environ["COMMERCE_USE_REAL_STORE"] = "false"  # tests never use a real store connection
 os.environ["KNOWLEDGE_USE_UPLOADED_DOCUMENTS"] = "false"  # tests never depend on documents in your development database
 os.environ["ENVIRONMENT"] = "development"
+os.environ["DATABASE_SET_ROLE"] = ""  # ordinary tests run as the owner login even when your .env makes development run as the limited role; test_row_level_security.py switches role itself
 os.environ["SESSION_SIGNING_KEY"] = "test-only-signing-key-0123456789abcdef0123456789abcdef"  # a throwaway key, never a real one
 os.environ["SESSION_LIFETIME_DAYS"] = "30"
 # Rate limits (D-084) are off for ordinary tests, which send many messages from one visitor; tests/test_rate_limits.py turns them on.

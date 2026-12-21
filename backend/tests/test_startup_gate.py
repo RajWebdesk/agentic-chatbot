@@ -141,7 +141,7 @@ def test_the_development_database_role_is_reported_as_too_powerful():
 
 
 def run_app_import(env: dict[str, str]) -> subprocess.CompletedProcess:
-    clean = {"PATH": os.environ["PATH"], "POSTGRES_PASSWORD": "x" * 20, **env}
+    clean = {"PATH": os.environ["PATH"], "POSTGRES_PASSWORD": "x" * 20, "DATABASE_SET_ROLE": "", **env}  # blank beats a value in .env
     return subprocess.run(
         [sys.executable, "-c", "import app.main as m; print('DOCS=' + str(m.app.openapi_url))"],
         cwd=BACKEND, env=clean, capture_output=True, text=True, timeout=120,
@@ -157,7 +157,7 @@ def test_the_real_application_will_not_start_in_production_with_default_settings
 def test_the_real_application_starts_with_good_settings_and_hides_its_api_pages():
     env = {
         "ENVIRONMENT": "production", "POSTGRES_PASSWORD": SECRET_VALUES[2], "TOKEN_ENCRYPTION_KEY": Fernet.generate_key().decode(),
-        "SESSION_SIGNING_KEY": SECRET_VALUES[1], "CLERK_ISSUER": "https://clerk.example.com", "CORS_ORIGINS": '["https://app.example.com"]',
+        "SESSION_SIGNING_KEY": SECRET_VALUES[1], "CLERK_ISSUER": "https://clerk.example.com", "CLERK_AUTHORIZED_PARTIES": '["https://app.example.com"]', "CORS_ORIGINS": '["https://app.example.com"]',
         "AI_PROVIDER": "gemini", "GEMINI_API_KEY": SECRET_VALUES[0], "GEMINI_MODEL": "gemini-test", "GEMINI_KEY_IS_PAID": "true",
         "LOG_FORMAT": "json", "KNOWLEDGE_STORAGE_IS_DURABLE": "true",
     }

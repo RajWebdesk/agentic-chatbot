@@ -4,6 +4,39 @@ Snapshot taken **2026-12-03, evening** (about 19:45 IST). Rewritten from scratch
 first, then `PROJECT_SCOPE.md` (Scope V2, the baseline) and `PROJECT_PLAN.md` (tasks and progress), then `DECISIONS.md`
 (every decision and its reason, D-001 to D-072). Nothing in this file is a secret: no keys, tokens or passwords appear here.
 
+## 0. LATEST SNAPSHOT (2026-12-21) - read this first; sections below are older history
+
+**State of the project.** Phases 1 to 9 are built. Phase 10 (production readiness) steps 1 to 4 are built, step 5 is partly built, steps 6 to 11 are blocked on owner decisions. Alembic head is **0019**. Backend suite: **2131 passed, 14 skipped**. `python scripts/check_all.py` runs every check (9 checks, all passing at the last full run).
+
+**Git.** Phases 7 to 10 are committed (`26bab93` is the latest). Uncommitted today (6 small files, all from the 2026-12-21 session): `backend/app/agent/prompts.py` (identity rule), `backend/tests/conftest.py`, `test_agent_prompt.py`, `test_startup_gate.py`, `frontend/src/app/dashboard/projects/[id]/ProjectPanel.tsx` (messages shown under the section used), `frontend/src/lib/chatApi.ts` (saved chat session keyed by widget id). The owner commits and pushes. A GitHub repository exists (`RajWebdesk/agentic-chatbot`), so a CI file for GitHub Actions that calls `scripts/check_all.py` could be written (not asked for yet).
+
+**Phase 10 done (decisions D-086 to D-089, details in CHANGELOG and sections 11h below):**
+1. Start-up safety gate (`app/startup_checks.py`), production image, JSON logs and request ids, `python -m app.serve` (exits 1 on unsafe settings).
+2. Row-Level Security: migration 0017, role `chatbot_app` (NOLOGIN, no password), `app/rls.py`, 18 tests under the role.
+3. Security headers (API and dashboard), per-address limits from a keyed hash (migration 0018, `TRUSTED_PROXY_HOPS`), `docs/ACCESS_REVIEW.md`, endpoint inventory test, secrets scan clean, dependency audit (4 orjson advisories accepted: transitive, unused, no fix published).
+4. File-storage interface, retention clean-up and merchant data deletion (`scripts/data_retention.py`, owner login only), AI spend ceilings (migration 0019, function `app_ai_usage_since`).
+5. `scripts/check_all.py`. 6 (preparation only): `docs/DEPLOYMENT.md`, `backend/.env.production.example`.
+
+**Blocked on the owner (see `docs/PHASE10_DESIGN.md` section 6):** hosting and region, domain, secrets store, staging, monitoring vendor, paid Gemini key and monthly spend cap, retention periods and privacy review, first merchant, support contact. Also: Shopify Admin `read_orders` token plus a test order, BigCommerce sandbox, Magento test instance (all order and cart code is tested against fakes only), a second Shopify dev store (task 6.15), and `widget.js` never checked in a real browser beyond the earlier demo.
+
+**Local development setup right now (all in git-ignored files, no secrets here):**
+- Clerk is connected (dev instance): keys in `frontend/.env.local`, `CLERK_ISSUER` and `CLERK_AUTHORIZED_PARTIES` in `backend/.env`. The owner signed in; `/api/me`, project list, members and invites returned 200. **Still to do in Clerk:** add the `email` and `email_verified` claims under Sessions, Customize session token (without them invites are not accepted; sign-in works). Clerk warns that `createRouteMatcher` in `frontend/src/proxy.ts` is deprecated (works; migrate later).
+- `backend/.env` ends with `DATABASE_SET_ROLE=chatbot_app`: the development backend runs as the limited role so Row-Level Security applies live. Remove that line and restart the backend to return to the owner login. The tests ignore it (conftest blanks it).
+- `AI_PROVIDER=gemini` with a FREE key: test data only (D-045).
+- `backend/.env` contains stray pasted text (an old chat log) that causes harmless python-dotenv warnings; the owner can delete those lines.
+- The development Docker image was rebuilt on 2026-12-21 (it was missing PyJWT); no more per-run pip installs needed.
+- Projects in the dev database: "Default project" (no members) and "Sopify" (owner: the signed-in user; business name "Skate", chatbot name "Morph"). The Default project's allowed website and Shopify connection (`sneak-vt2kztpt.myshopify.com`) were removed on 2026-12-21 at the owner's request so Sopify can use them (a website address and a shop can belong to only one project). **Next for the owner:** add `http://localhost:3000` under Sopify's allowed websites, connect the store in Sopify's dashboard (Storefront token), reload `/chat`.
+- Leftovers on the owner's machine: a stuck container `loving_mcnulty` (`docker stop loving_mcnulty`) and image `chatbot-backend-prod:test` (`docker rmi chatbot-backend-prod:test`).
+
+**Findings from the 2026-12-21 live session (so nobody repeats the debugging):**
+- `/chat` is tied to ONE project through `NEXT_PUBLIC_WIDGET_ID` in `frontend/.env.local`, and the page saved its visitor session in the browser (`localStorage`), so a changed widget id was ignored for up to 30 days. Fixed: the saved session key now includes the widget id.
+- The dashboard showed action results (saved, errors such as "website already used by another project", 409) at the top of the page, far from the form. Fixed: messages show under the section's heading.
+- The assistant sometimes searched the knowledge base for its own name instead of answering. Fixed with a prompt rule ("who you are is given above, answer without a tool"); verified live 4 of 4. The AI is still not deterministic.
+- The browser error "Failed to connect to MetaMask" in the Next.js overlay comes from the owner's MetaMask Chrome extension, not from this code.
+- `.claude/launch.json` starts the frontend preview (`frontend`) and the backend (`backend`); the preview server has stopped on its own several times (restart it with `preview_start`).
+
+**Next, in order:** (1) owner finishes Sopify setup and tests chat and settings live; (2) the two Clerk claims, then test an invite; (3) owner answers the hosting and AI-key questions so steps 6 to 11 can proceed; (4) optional GitHub CI file; (5) commit the six files.
+
 ## 1. What this is
 
 One central AI shopping and support assistant that many online stores can use, with each store's data kept strictly

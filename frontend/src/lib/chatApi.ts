@@ -90,7 +90,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 // that this website is allowed). The signed token it returns is kept in this browser and sent with every chat call.
 // It is not a password and holds no personal data; the backend decides which project it belongs to.
 const WIDGET_ID = process.env.NEXT_PUBLIC_WIDGET_ID ?? "";
-const SESSION_STORAGE_KEY = "chat.sessionToken";
+// The widget id is part of the key, so pointing this page at a different project never reuses another project's session.
+const SESSION_STORAGE_KEY = `chat.sessionToken.${WIDGET_ID}`;
 
 function clearSession(): void {
   window.localStorage.removeItem(SESSION_STORAGE_KEY);

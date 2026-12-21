@@ -83,3 +83,9 @@ def test_the_rules_added_after_the_real_store_evaluation_are_present(rule):
 )
 def test_the_language_rule_teaches_by_example_in_both_directions(example):
     assert example in build_system_prompt()
+
+
+def test_the_prompt_says_who_you_are_can_be_answered_without_a_tool():
+    prompt = build_system_prompt("Skate", assistant_name="Morph")
+    assert "You are Morph, the shopping and support assistant for Skate." in prompt
+    assert "without using a tool" in prompt and "Never search the store's knowledge for them" in prompt
