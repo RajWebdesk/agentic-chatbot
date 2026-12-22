@@ -25,21 +25,28 @@ export default function AiConfigSection({ projectId }: { projectId: string }) {
   }, [api, projectId]);
 
   if (problem) return <p role="alert">{problem}</p>;
-  if (!config) return <p>Loading…</p>;
+  if (!config) return <p className="muted">Loading…</p>;
+  const rows: [string, string][] = [
+    ["Provider and model", `${config.provider}${config.model ? ` / ${config.model}` : ""} (set for the whole platform)`],
+    ["Temperature", `${show(config.temperature)} (${config.temperature_source})`],
+    ["Top p", `${show(config.top_p)} (${config.top_p_source})`],
+    ["Knowledge snippets per question", `${config.knowledge_snippets} (${config.knowledge_snippets_source})`],
+    ["Knowledge match cut-off", `${config.knowledge_cutoff} (${config.knowledge_cutoff_source})`],
+    ["Longest answer", `${config.max_output_tokens} tokens`],
+    ["Memory", `The last ${config.history_messages} messages are remembered`],
+  ];
   return (
     <>
-      <ul>
-        <li>Provider and model: <strong>{config.provider}</strong>{config.model ? ` / ${config.model}` : ""} (set for the whole platform)</li>
-        <li>Temperature: {show(config.temperature)} ({config.temperature_source})</li>
-        <li>Top p: {show(config.top_p)} ({config.top_p_source})</li>
-        <li>Knowledge snippets per question: {config.knowledge_snippets} ({config.knowledge_snippets_source})</li>
-        <li>Knowledge match cut-off: {config.knowledge_cutoff} ({config.knowledge_cutoff_source})</li>
-        <li>Longest answer: {config.max_output_tokens} tokens; the last {config.history_messages} messages are remembered</li>
-      </ul>
+      <dl className="details">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
       {config.free_key_notice && (
-        <p>
-          <small>A free-tier AI key is in use: the provider may read prompts and answers. Use test data only.</small>
-        </p>
+        <p className="note">A free-tier AI key is in use: the provider may read prompts and answers. Use test data only.</p>
       )}
     </>
   );

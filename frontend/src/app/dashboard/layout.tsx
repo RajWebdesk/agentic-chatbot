@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
 import { ClerkShell } from "../ClerkShell";
 import DashboardHeader from "./DashboardHeader";
+import "./dashboard.css";
 
 export const metadata: Metadata = {
   title: "Dashboard - Central AI Commerce Assistant",
@@ -11,8 +12,10 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={null}>
       <ClerkShell>
-        <DashboardHeader />
-        <main style={{ padding: "1rem 1.5rem" }}>{children}</main>
+        <div className="dash">
+          <DashboardHeader />
+          <main className="content">{children}</main>
+        </div>
       </ClerkShell>
     </Suspense>
   );

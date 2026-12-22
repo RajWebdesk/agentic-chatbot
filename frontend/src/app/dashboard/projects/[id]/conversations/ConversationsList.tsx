@@ -45,32 +45,37 @@ export default function ConversationsList() {
   }
 
   return (
-    <>
-      <p>
-        <Link href={`/dashboard/projects/${id}`}>← Back to the project</Link>
-      </p>
-      <h1>Conversations</h1>
+    <div className="stack">
+      <div>
+        <p>
+          <Link href={`/dashboard/projects/${id}`}>← Back to the project</Link>
+        </p>
+        <h1>Conversations</h1>
+      </div>
       {problem && <p role="alert">{problem}</p>}
-      {!items && !problem && <p>Loading…</p>}
-      {items?.length === 0 && <p>No conversations yet.</p>}
+      {!items && !problem && <p className="muted">Loading…</p>}
+      {items?.length === 0 && <p className="empty">No conversations yet.</p>}
       {items && items.length > 0 && (
-        <ul>
+        <ul className="rows card-list">
           {items.map((item) => (
-            <li key={item.id}>
-              <Link href={`/dashboard/projects/${id}/conversations/${item.id}`}>{item.preview || "(no message)"}</Link>
-              <br />
-              <small>
-                {new Date(item.updated_at).toLocaleString()} · {item.message_count} messages
-              </small>
+            <li key={item.id} className="row">
+              <span className="row-text">
+                <Link href={`/dashboard/projects/${id}/conversations/${item.id}`}>{item.preview || "(no message)"}</Link>
+                <small>
+                  {new Date(item.updated_at).toLocaleString()} · {item.message_count} messages
+                </small>
+              </span>
             </li>
           ))}
         </ul>
       )}
       {next && (
-        <button onClick={() => void more()} disabled={loadingMore}>
-          {loadingMore ? "Loading…" : "Older conversations"}
-        </button>
+        <div>
+          <button onClick={() => void more()} disabled={loadingMore}>
+            {loadingMore ? "Loading…" : "Older conversations"}
+          </button>
+        </div>
       )}
-    </>
+    </div>
   );
 }

@@ -6,21 +6,17 @@ import ProjectSwitcher from "./ProjectSwitcher";
 
 export default function DashboardHeader() {
   return (
-    <header
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        gap: "1rem",
-        padding: "0.75rem 1.5rem",
-        borderBottom: "1px solid #ddd",
-      }}
-    >
-      <nav style={{ display: "flex", gap: "1rem", alignItems: "center" }}>
-        <strong>Central AI Commerce Assistant</strong>
+    <header className="topbar">
+      <nav className="topbar-group">
+        <Link href="/dashboard" className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            AI
+          </span>
+          Central AI Commerce Assistant
+        </Link>
         <Link href="/dashboard">Projects</Link>
       </nav>
-      <div style={{ display: "flex", gap: "1rem", alignItems: "center" }}>
+      <div className="topbar-group">
         <ProjectSwitcher />
         <UserButton />
       </div>

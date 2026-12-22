@@ -99,6 +99,11 @@ class Settings(BaseSettings):
     limit_messages_per_session_minute: int = Field(default=6, ge=0)
     limit_messages_per_session_day: int = Field(default=150, ge=0)
     limit_messages_per_project_day: int = Field(default=2000, ge=0)  # caps what one website can spend on the AI per day
+    # A visitor who keeps using abusive language (D-091) is paused: this many messages with a hidden word within the window pause
+    # the chat for that visitor for the timeout. 0 strikes turns the pause off (words are still hidden).
+    abuse_strikes: int = Field(default=3, ge=0, le=20)
+    abuse_window_minutes: int = Field(default=10, ge=1)
+    abuse_timeout_minutes: int = Field(default=5, ge=1)
     limit_new_sessions_per_project_hour: int = Field(default=120, ge=0)  # stops a script minting endless sessions
     # AI spend ceilings (Phase 10, step 4; D-088): tokens used in the last 24 hours, per project and for everything. When one is
     # reached the assistant answers 429 "try again later" instead of calling the AI. The defaults are placeholders until the owner

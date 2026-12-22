@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import Conversation, Message, UsageRecord, VisitorSession
+from app.moderation import MASK
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,32 @@ def _address_messages(db: Session, project_id: uuid.UUID, address: str, since: d
     ) or 0
 
 
+def check_abuse_pause(db: Session, project_id: uuid.UUID, session_id: uuid.UUID) -> None:
+    """Raise 429 while a visitor is paused for abusive language (D-091). Counted from the saved (already masked) messages."""
+    if not (strikes := settings.abuse_strikes):
+        return
+    window, pause = timedelta(minutes=settings.abuse_window_minutes), timedelta(minutes=settings.abuse_timeout_minutes)
+    times = db.scalars(
+        select(Message.created_at)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Message.project_id == project_id, Message.role == "user", Conversation.session_id == session_id,
+            Message.content.contains(MASK, autoescape=True), Message.created_at >= datetime.now(timezone.utc) - window - pause,
+        )
+        .order_by(Message.created_at.desc())
+        .limit(strikes)
+    ).all()
+    if len(times) < strikes or times[0] - times[-1] > window:
+        return
+    left = times[0] + pause - datetime.now(timezone.utc)
+    if left.total_seconds() > 0:
+        minutes = max(1, -(-int(left.total_seconds()) // 60))
+        raise _too_many(
+            f"The chat is paused because of abusive language. Please try again in about {minutes} minute{'s' if minutes > 1 else ''}.",
+            max(1, int(left.total_seconds())),
+        )
+
+
 def check_ai_budget(db: Session, project_id: uuid.UUID) -> None:
     """Raise 429 if this project, or the whole platform, has used its AI budget for the last 24 hours (Phase 10, step 4; D-088).
 
@@ -80,6 +107,7 @@ def check_ai_budget(db: Session, project_id: uuid.UUID) -> None:
 
 def check_message_allowed(db: Session, project_id: uuid.UUID, session_id: uuid.UUID) -> None:
     """Raise 429 if this visitor or this project has sent too many messages. Call BEFORE the AI is asked."""
+    check_abuse_pause(db, project_id, session_id)
     if (limit := settings.limit_messages_per_session_minute) and _user_messages(db, project_id, _since(minutes=1), session_id) >= limit:
         raise _too_many(SLOW_DOWN, 30)
     if (limit := settings.limit_messages_per_session_day) and _user_messages(db, project_id, _since(days=1), session_id) >= limit:

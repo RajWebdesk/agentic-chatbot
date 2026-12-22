@@ -52,14 +52,24 @@ export default function RequestsSection({ projectId }: { projectId: string }) {
     <>
       <h3>Customers who asked for a person ({support.length} open)</h3>
       {support.length === 0 ? (
-        <p>Nothing waiting.</p>
+        <p className="empty">Nothing waiting.</p>
       ) : (
-        <ul>
+        <ul className="rows">
           {support.map((item) => (
-            <li key={item.id}>
-              <small>{when(item.created_at)}</small> — {item.reason}{" "}
-              {item.conversation_id && <Link href={`/dashboard/projects/${projectId}/conversations/${item.conversation_id}`}>Read the chat</Link>}{" "}
-              <button type="button" onClick={() => void change(`support-requests/${item.id}`, { status: "handled" })}>
+            <li key={item.id} className="row">
+              <span className="row-text">
+                <span>{item.reason}</span>
+                <small>
+                  {when(item.created_at)}
+                  {item.conversation_id && (
+                    <>
+                      {" · "}
+                      <Link href={`/dashboard/projects/${projectId}/conversations/${item.conversation_id}`}>Read the chat</Link>
+                    </>
+                  )}
+                </small>
+              </span>
+              <button type="button" className="btn-small" onClick={() => void change(`support-requests/${item.id}`, { status: "handled" })}>
                 Mark handled
               </button>
             </li>
@@ -71,14 +81,26 @@ export default function RequestsSection({ projectId }: { projectId: string }) {
         <small>The customer confirmed these. Nothing is approved or refunded automatically: decide in your store, then mark it reviewed.</small>
       </p>
       {returns.length === 0 ? (
-        <p>Nothing waiting.</p>
+        <p className="empty">Nothing waiting.</p>
       ) : (
-        <ul>
+        <ul className="rows">
           {returns.map((item) => (
-            <li key={item.id}>
-              <small>{when(item.created_at)}</small> — order <strong>{item.order_number}</strong>: {item.reason}{" "}
-              {item.conversation_id && <Link href={`/dashboard/projects/${projectId}/conversations/${item.conversation_id}`}>Read the chat</Link>}{" "}
-              <button type="button" onClick={() => void change(`return-requests/${item.id}`, { reviewed: true })}>
+            <li key={item.id} className="row">
+              <span className="row-text">
+                <span>
+                  Order <strong>{item.order_number}</strong>: {item.reason}
+                </span>
+                <small>
+                  {when(item.created_at)}
+                  {item.conversation_id && (
+                    <>
+                      {" · "}
+                      <Link href={`/dashboard/projects/${projectId}/conversations/${item.conversation_id}`}>Read the chat</Link>
+                    </>
+                  )}
+                </small>
+              </span>
+              <button type="button" className="btn-small" onClick={() => void change(`return-requests/${item.id}`, { reviewed: true })}>
                 Mark reviewed
               </button>
             </li>

@@ -29,14 +29,16 @@ export default function WidgetSnippet({ widgetId }: { widgetId: string }) {
         value={snippet}
         rows={3}
         aria-label="Installation snippet"
-        style={{ width: "100%", maxWidth: "46rem", fontFamily: "monospace", fontSize: "0.85rem" }}
+        className="snippet"
         onFocus={(event) => event.currentTarget.select()}
       />
-      <p>
-        <button onClick={() => void copy()}>Copy snippet</button>{" "}
+      <div className="actions">
+        <button className="btn-primary" onClick={() => void copy()}>
+          Copy snippet
+        </button>
         {copied === "yes" && <span role="status">Copied.</span>}
         {copied === "no" && <span role="status">Could not copy: select the text above and copy it by hand.</span>}
-      </p>
+      </div>
       <p>
         <small>
           Optional settings on the same tag: <code>data-title</code>, <code>data-color</code> (like #1a56db) and{" "}

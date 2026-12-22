@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ACCEPTED_TYPES, MAX_FILE_BYTES, type KnowledgeDocument } from "../../../../lib/dashboardApi";
 import { useDashboardApi } from "../../../../lib/useDashboardApi";
-import styles from "./knowledge.module.css";
 
 type Notice = { kind: "ok" | "error"; text: string };
 
@@ -87,15 +86,15 @@ export default function KnowledgeSection({ projectId, editable }: { projectId: s
   }
 
   return (
-    <div>
-      <p className={styles.notice}>
+    <div className="stack">
+      <p className="note">
         Uploaded text is sent to the AI provider to make it searchable: use test documents only until a paid key is in place.
         Supported files: PDF, Word (.docx) and plain text, up to {MAX_FILE_BYTES / 1_000_000} MB. Scanned (image-only) PDFs are
         not supported yet.
       </p>
       {editable && (
-        <form className={styles.uploadForm} onSubmit={upload}>
-          <label htmlFor="document-file" className={styles.label}>
+        <form className="inline-form" onSubmit={upload}>
+          <label htmlFor="document-file" className="field field-wide">
             Choose a document
           </label>
           <input
@@ -103,48 +102,47 @@ export default function KnowledgeSection({ projectId, editable }: { projectId: s
             ref={fileInput}
             type="file"
             accept={ACCEPTED_TYPES}
-            className={styles.fileInput}
             disabled={uploading}
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           />
-          <button type="submit" className={styles.primaryButton} disabled={!file || uploading}>
+          <button type="submit" className="btn-primary" disabled={!file || uploading}>
             {uploading ? "Adding…" : "Add document"}
           </button>
         </form>
       )}
-      <div aria-live="polite" className={styles.liveRegion}>
+      <div aria-live="polite">
         {notice && (
-          <p className={notice.kind === "ok" ? styles.okBox : styles.errorBox} role={notice.kind === "ok" ? "status" : "alert"}>
+          <p role={notice.kind === "ok" ? "status" : "alert"}>
             {notice.text}
           </p>
         )}
       </div>
       {loadError && (
-        <p className={styles.errorBox} role="alert">
+        <p role="alert">
           {loadError}{" "}
-          <button type="button" className={styles.secondaryButton} onClick={reload}>
+          <button type="button" className="btn-small" onClick={reload}>
             Try again
           </button>
         </p>
       )}
-      {documents === null && !loadError && <p className={styles.hint}>Loading…</p>}
-      {documents?.length === 0 && <p className={styles.hint}>No documents yet. Add a policy or FAQ and the assistant will answer from it.</p>}
+      {documents === null && !loadError && <p className="muted">Loading…</p>}
+      {documents?.length === 0 && <p className="empty">No documents yet. Add a policy or FAQ and the assistant will answer from it.</p>}
       {documents && documents.length > 0 && (
-        <ul className={styles.list}>
+        <ul className="rows">
           {documents.map((document) => (
-            <li key={document.id} className={styles.item}>
-              <div className={styles.itemText}>
-                <strong className={styles.itemTitle}>{document.title}</strong>
-                <span className={styles.meta}>
+            <li key={document.id} className="row">
+              <div className="row-text">
+                <strong>{document.title}</strong>
+                <small>
                   {document.kind.toUpperCase()} · {formatSize(document.size_bytes)} · {document.chunk_count} pieces ·{" "}
                   {new Date(document.created_at).toLocaleString()}
                   {document.status !== "ready" ? ` · ${document.status}` : ""}
-                </span>
+                </small>
               </div>
               {editable && (
                 <button
                   type="button"
-                  className={styles.secondaryButton}
+                  className="btn-danger btn-small"
                   disabled={deletingId === document.id}
                   onClick={() => void remove(document)}
                   aria-label={`Delete ${document.title}`}

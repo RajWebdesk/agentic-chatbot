@@ -140,6 +140,11 @@ def frontend_audit(log: Path) -> tuple[bool, str]:
     return ok, "no high-severity advisories in shipped packages" if ok else tail(out)
 
 
+def abuse_words(log: Path) -> tuple[bool, str]:
+    ok, out = run([sys.executable, str(ROOT / "scripts" / "sync_abuse_words.py"), "--check"], log)
+    return ok, out.strip()
+
+
 def secrets(log: Path) -> tuple[bool, str]:
     listing = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], capture_output=True, text=True, cwd=ROOT)
     findings = []
@@ -168,6 +173,7 @@ class Check:
 
 CHECKS = [
     Check("secrets", secrets),
+    Check("abuse-words", abuse_words),
     Check("frontend-types", frontend_types),
     Check("frontend-lint", frontend_lint),
     Check("backend-tests", backend_tests),

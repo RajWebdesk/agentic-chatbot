@@ -24,6 +24,6 @@ export default function MeCard() {
   }, [isLoaded, getToken]);
 
   if (problem) return <p role="alert">{problem}</p>;
-  if (!me) return <p>Checking your sign-in…</p>;
-  return <p>Signed in{me.email ? ` as ${me.email}` : ""}.</p>;
+  if (!me) return <p className="muted">Checking your sign-in…</p>;
+  return <p className="muted">Signed in{me.email ? ` as ${me.email}` : ""}.</p>;
 }

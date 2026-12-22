@@ -27,8 +27,8 @@ export default function UsageSection({ projectId }: { projectId: string }) {
 
   return (
     <>
-      <label>
-        Period{" "}
+      <label className="switcher">
+        Period
         <select value={days} onChange={(event) => setDays(Number(event.target.value))}>
           <option value={7}>Last 7 days</option>
           <option value={30}>Last 30 days</option>
@@ -36,38 +36,48 @@ export default function UsageSection({ projectId }: { projectId: string }) {
         </select>
       </label>
       {problem && <p role="alert">{problem}</p>}
-      {!usage && !problem && <p>Loading…</p>}
+      {!usage && !problem && <p className="muted">Loading…</p>}
       {usage && (
         <>
-          <ul>
-            <li>Assistant replies: <strong>{usage.replies}</strong> in {usage.conversations} conversations</li>
-            <li>AI tokens: {usage.input_tokens.toLocaleString()} in, {usage.output_tokens.toLocaleString()} out ({usage.model_calls} model calls, {usage.tool_calls} tool calls)</li>
-            <li>Average time to answer: {usage.average_latency_ms === null ? "—" : `${(usage.average_latency_ms / 1000).toFixed(1)} s`}</li>
-            <li>
-              Estimated cost:{" "}
-              {usage.estimated_cost_usd === null ? "not available (model prices are not set on the server)" : `$${usage.estimated_cost_usd.toFixed(4)}`}
-            </li>
-            <li>
-              Answer checks: {usage.guard.ok ?? 0} fine, {usage.guard.corrected ?? 0} corrected, {usage.guard.replaced ?? 0} replaced
-            </li>
-          </ul>
+          <div className="stats">
+            <Stat label="Assistant replies" value={usage.replies.toLocaleString()} note={`in ${usage.conversations} conversations`} />
+            <Stat
+              label="Average time to answer"
+              value={usage.average_latency_ms === null ? "—" : `${(usage.average_latency_ms / 1000).toFixed(1)} s`}
+            />
+            <Stat
+              label="AI tokens"
+              value={(usage.input_tokens + usage.output_tokens).toLocaleString()}
+              note={`${usage.input_tokens.toLocaleString()} in, ${usage.output_tokens.toLocaleString()} out · ${usage.model_calls} model calls, ${usage.tool_calls} tool calls`}
+            />
+            <Stat
+              label="Estimated cost"
+              value={usage.estimated_cost_usd === null ? "—" : `$${usage.estimated_cost_usd.toFixed(4)}`}
+              note={usage.estimated_cost_usd === null ? "Model prices are not set on the server" : undefined}
+            />
+            <Stat
+              label="Answer checks"
+              value={(usage.guard.ok ?? 0).toLocaleString()}
+              note={`fine · ${usage.guard.corrected ?? 0} corrected, ${usage.guard.replaced ?? 0} replaced`}
+            />
+          </div>
           {usage.per_day.length > 0 && (
             <table>
               <thead>
                 <tr>
-                  <th align="left">Day</th>
-                  <th align="right">Replies</th>
-                  <th align="right">Tokens in</th>
-                  <th align="right">Tokens out</th>
+                  <th>Day</th>
+                  <th className="numeric">Replies</th>
+                  <th className="numeric">Tokens in</th>
+                  <th className="numeric">Tokens out</th>
                 </tr>
               </thead>
               <tbody>
                 {usage.per_day.map((row) => (
                   <tr key={row.day}>
                     <td>{row.day}</td>
-                    <td align="right">{row.replies}</td>
-                    <td align="right">{row.input_tokens.toLocaleString()}</td>
-                    <td align="right">{row.output_tokens.toLocaleString()}</td>
+                    <td className="numeric">{row.replies}</td>
+                    <td className="numeric">{row.input_tokens.toLocaleString()}</td>
+                    <td className="numeric">{row.output_tokens.toLocaleString()}</td>
                   </tr>
                 ))}
               </tbody>
@@ -76,5 +86,15 @@ export default function UsageSection({ projectId }: { projectId: string }) {
         </>
       )}
     </>
+  );
+}
+
+function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <div className="stat">
+      <span className="stat-label">{label}</span>
+      <span className="stat-value">{value}</span>
+      {note && <small>{note}</small>}
+    </div>
   );
 }

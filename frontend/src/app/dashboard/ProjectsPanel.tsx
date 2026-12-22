@@ -42,30 +42,41 @@ export default function ProjectsPanel() {
   }
 
   return (
-    <section>
+    <section className="stack">
       {problem && <p role="alert">{problem}</p>}
-      {projects === null && !problem && <p>Loading your projects…</p>}
-      {projects?.length === 0 && <p>You are not a member of any project yet. Create your first one below.</p>}
+      {projects === null && !problem && <p className="muted">Loading your projects…</p>}
+      {projects?.length === 0 && <p className="empty">You are not a member of any project yet. Create your first one below.</p>}
       {projects && projects.length > 0 && (
-        <ul>
+        <ul className="tiles">
           {projects.map((project) => (
             <li key={project.id}>
-              <Link href={`/dashboard/projects/${project.id}`}>{project.name}</Link> — {project.my_role}
-              {project.status === "suspended" ? " (suspended)" : ""}
+              <Link href={`/dashboard/projects/${project.id}`} className="tile">
+                <h2>{project.name}</h2>
+                <span className="status-line">
+                  <span className="badge">{project.my_role}</span>
+                  <span className={project.status === "suspended" ? "badge badge-warn" : "badge badge-ok"}>{project.status}</span>
+                </span>
+              </Link>
             </li>
           ))}
         </ul>
       )}
-      <h2>Create a project</h2>
-      <form onSubmit={create}>
-        <label>
-          Name{" "}
-          <input value={name} maxLength={200} onChange={(event) => setName(event.target.value)} required />
-        </label>{" "}
-        <button type="submit" disabled={busy || !name.trim()}>
-          {busy ? "Creating…" : "Create project"}
-        </button>
-      </form>
+      <div className="card">
+        <h2>Create a project</h2>
+        <form onSubmit={create} className="inline-form">
+          <input
+            value={name}
+            maxLength={200}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Project name"
+            aria-label="Project name"
+            required
+          />
+          <button type="submit" className="btn-primary" disabled={busy || !name.trim()}>
+            {busy ? "Creating…" : "Create project"}
+          </button>
+        </form>
+      </div>
     </section>
   );
 }

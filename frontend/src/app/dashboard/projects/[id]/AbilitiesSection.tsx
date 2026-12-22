@@ -30,31 +30,31 @@ export default function AbilitiesSection({
   }
 
   return (
-    <div style={{ display: "grid", gap: "0.75rem", maxWidth: "40rem" }}>
-      <label style={{ display: "grid", gap: "0.25rem" }}>
-        <span>
-          <input type="checkbox" checked={orders} disabled={!editable} onChange={(event) => setOrders(event.target.checked)} /> Order
-          status, tracking and return requests
+    <div className="form">
+      <label className="option">
+        <input type="checkbox" checked={orders} disabled={!editable} onChange={(event) => setOrders(event.target.checked)} />
+        <span className="option-text">
+          <strong>Order status, tracking and return requests</strong>
+          <small>
+            Customers can ask where an order is after giving the order number and the email or phone on it, and can ask for a
+            return. Return requests only reach your team to review; the assistant never refunds or approves. Needs the
+            store&apos;s order-reading token as well.
+          </small>
         </span>
-        <small>
-          Customers can ask where an order is after giving the order number and the email or phone on it, and can ask for a
-          return. Return requests only reach your team to review; the assistant never refunds or approves. Needs the store&apos;s
-          order-reading token as well.
-        </small>
       </label>
-      <label style={{ display: "grid", gap: "0.25rem" }}>
-        <span>
-          <input type="checkbox" checked={carts} disabled={!editable} onChange={(event) => setCarts(event.target.checked)} /> Shopping
-          cart
+      <label className="option">
+        <input type="checkbox" checked={carts} disabled={!editable} onChange={(event) => setCarts(event.target.checked)} />
+        <span className="option-text">
+          <strong>Shopping cart</strong>
+          <small>
+            The assistant can add, change and remove items in the customer&apos;s cart and give the store&apos;s own checkout
+            link. It never takes payment.
+          </small>
         </span>
-        <small>
-          The assistant can add, change and remove items in the customer&apos;s cart and give the store&apos;s own checkout link.
-          It never takes payment.
-        </small>
       </label>
       {editable && (
-        <div>
-          <button type="button" disabled={!changed || saving} onClick={() => void save()}>
+        <div className="actions">
+          <button type="button" className="btn-primary" disabled={!changed || saving} onClick={() => void save()}>
             {saving ? "Saving…" : "Save abilities"}
           </button>
         </div>

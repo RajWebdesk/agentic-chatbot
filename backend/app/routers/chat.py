@@ -1,6 +1,7 @@
 """Chat endpoints: send a message, and read a conversation's history."""
 
 import logging
+import re
 import time
 import uuid
 
@@ -18,6 +19,7 @@ from app.ai.types import ChatMessage
 from app.config import settings
 from app.db import get_db
 from app.limits import check_message_allowed
+from app.moderation import FLAG, MASK, mask_abuse
 from app.ai.model_settings import with_project_sampling
 from app.deps import get_chat_session, get_project_context
 from app.models import Conversation, Message, ToolCall
@@ -97,6 +99,15 @@ def _conversation_exists(db: Session, visitor: ResolvedSession | ProjectContext,
     return found is not None
 
 
+# A checkout link of the separate cart the backend used to make (".../cart/c/..."), bare or inside a Markdown link.
+_CHAT_CART_LINK = re.compile(r"\[[^\]\n]*\]\(https?://[^\s)]*/cart/c/[^\s)]*\)|https?://[^\s)\]]*/cart/c/[^\s)\]]*")
+
+
+def _drop_chat_cart_links(text: str) -> str:
+    """Replace links to the old chat cart: with the shopper's own cart in use they would open a different, wrong cart."""
+    return _CHAT_CART_LINK.sub("the Checkout button in the chat", text)
+
+
 @router.post("/chat", response_model=ChatResponse)
 def chat(
     body: ChatRequest,
@@ -117,6 +128,8 @@ def chat(
     # The project and the visitor come from the signed session (get_chat_session), never from the request.
     project_id = visitor.project_id
     check_message_allowed(db, project_id, visitor.session_id)  # 429 before any AI cost (D-084)
+    # Abusive words are hidden before the AI, the database or the response check see them (D-091).
+    message = mask_abuse(body.message)
     conversation_id = body.conversation_id
     history: list[ChatMessage] = []
 
@@ -138,6 +151,8 @@ def chat(
     carts_allowed = visitor.enable_cart_tools and project_store_has_carts(project_id)
     # The shopper's own cart (sent by the widget on a Shopify storefront) replaces the separate chat cart, but only for a Shopify store.
     browser_cart = body.browser_cart if carts_allowed and body.browser_cart is not None and project_store_is_shopify(project_id) else None
+    if browser_cart is not None:
+        history = [ChatMessage(role=m.role, content=_drop_chat_cart_links(m.content)) for m in history]
     orders_allowed = visitor.enable_order_tools and project_allows_order_lookup(db, project_id)  # a merchant opts in by adding the order-reading token
     db.rollback()  # ends the read-only transaction so no connection is held during the AI call
 
@@ -160,7 +175,7 @@ def chat(
         default_registry,
         tool_context,
         history,
-        body.message,
+        message,
         system_prompt=build_system_prompt(
             visitor.business_name,
             assistant_name=visitor.assistant_name,
@@ -171,6 +186,12 @@ def chat(
     )
     latency_ms = round((time.perf_counter() - started) * 1000)  # the whole answer: AI and tools together
     reply_text = agent.text.replace("\x00", "")  # PostgreSQL cannot store NUL characters
+    if FLAG in reply_text:  # the AI judged the message abusive: hide it all (unless the word list already hid the words) (D-092)
+        reply_text = reply_text.replace(FLAG, "").strip() or "Please keep it respectful. How can I help you with the store?"
+        if MASK not in message:
+            message = MASK
+    if browser_cart is not None:
+        reply_text = _drop_chat_cart_links(reply_text)
 
     if conversation_id is None:
         conversation = Conversation(project_id=project_id, session_id=visitor.session_id)
@@ -194,7 +215,7 @@ def chat(
             raise CONVERSATION_NOT_FOUND
 
     user_row = Message(
-        conversation_id=conversation_id, project_id=project_id, role="user", content=body.message
+        conversation_id=conversation_id, project_id=project_id, role="user", content=message
     )
     db.add(user_row)
     db.flush()  # the user message gets the lower id, so it sorts before the reply

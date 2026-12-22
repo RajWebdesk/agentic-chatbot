@@ -3,7 +3,7 @@
 import { useAuth } from "@clerk/nextjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { canEdit, canManageProject, type ProjectDetail } from "../../../../lib/dashboardApi";
 import { jsonInit, useDashboardApi } from "../../../../lib/useDashboardApi";
 import AbilitiesSection from "./AbilitiesSection";
@@ -17,19 +17,49 @@ import TeamPanel from "./TeamPanel";
 import UsageSection from "./UsageSection";
 import WidgetSnippet from "./WidgetSnippet";
 
-const SECTIONS: [string, string][] = [
-  ["Conversations", "conversations"],
-  ["Usage", "usage"],
-  ["Customer requests", "requests"],
-  ["Settings", "settings"],
-  ["Assistant abilities", "abilities"],
-  ["Allowed websites", "websites"],
-  ["AI settings in force", "ai"],
-  ["Store connection", "store"],
-  ["Knowledge base", "knowledge"],
-  ["Team", "team"],
-  ["Chat widget", "widget"],
+// The side menu. Each entry shows one section; the choice is kept in the address (#store, #team ...) so it can be
+// bookmarked and survives a reload. Conversations are a page of their own.
+const MENU: { group: string; items: [anchor: string, label: string, about: string][] }[] = [
+  {
+    group: "Activity",
+    items: [
+      ["usage", "Overview", "How much the assistant has been used."],
+      ["requests", "Customer requests", "People who asked for your team, and returns to review."],
+    ],
+  },
+  {
+    group: "Setup",
+    items: [
+      ["store", "Store connection", "The shop whose products the assistant answers from."],
+      ["websites", "Allowed websites", "The only websites where your chat widget will work."],
+      ["widget", "Chat widget", "Add the chat bubble to your website."],
+    ],
+  },
+  {
+    group: "Assistant",
+    items: [
+      ["settings", "Settings", "Names, greeting and how the assistant answers."],
+      ["abilities", "Abilities", "What the assistant may do for customers."],
+      ["knowledge", "Knowledge base", "Policies and FAQs the assistant can quote."],
+      ["ai", "AI settings in force", "What is actually being used right now."],
+    ],
+  },
+  {
+    group: "Project",
+    items: [
+      ["team", "Team", "Who can see and change this project."],
+      ["manage", "Manage project", "Rename, suspend or change the widget id."],
+    ],
+  },
 ];
+const PAGES = MENU.flatMap((entry) => entry.items);
+
+function watchHash(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+const readHash = () => window.location.hash.slice(1);
+const noHash = () => "";
 
 // One project: its settings, allowed websites and owner-only controls (plan tasks 7.4, 7.5). What a person may CHANGE
 // is decided by the backend on every request; the role here only hides buttons they could not use.
@@ -46,6 +76,8 @@ export default function ProjectPanel() {
   const [notice, setNotice] = useState<string | null>(null);
   // Which section the last action came from, so its message is shown right under that section's heading (not far away at the top).
   const [area, setArea] = useState<string | null>(null);
+  const hash = useSyncExternalStore(watchHash, readHash, noHash);
+  const active = PAGES.some(([anchor]) => anchor === hash) ? hash : PAGES[0][0];
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
@@ -74,7 +106,7 @@ export default function ProjectPanel() {
   );
 
   if (problem && !project) return <p role="alert">{problem}</p>;
-  if (!project) return <p>Loading project…</p>;
+  if (!project) return <p className="muted">Loading project…</p>;
 
   const role = project.my_role;
   const feedback = (where: string) =>
@@ -99,104 +131,154 @@ export default function ProjectPanel() {
 
   return (
     <>
-      <h1>
-        {project.name} {project.status === "suspended" && <small>(suspended)</small>}
-      </h1>
-      <p>
-        Your role: <strong>{role}</strong>
-        {!canEdit(role) && " — you can look, but not change anything."}
-      </p>
-      <nav aria-label="Sections of this project">
-        {SECTIONS.map(([label, anchor], index) => (
-          <span key={anchor}>
-            {index > 0 && " · "}
-            <a href={`#${anchor}`}>{label}</a>
-          </span>
-        ))}
-      </nav>
-      {area === null && problem && <p role="alert">{problem}</p>}
-      {area === null && notice && <p role="status">{notice}</p>}
-
-      <h2 id="conversations">Conversations</h2>
-      <p>
-        <Link href={`/dashboard/projects/${project.id}/conversations`}>Read the conversation history</Link>
-      </p>
-
-      <h2 id="usage">Usage</h2>
-      <UsageSection projectId={project.id} />
-
-      <h2 id="requests">Customer requests</h2>
-      <RequestsSection projectId={project.id} />
-
-      <h2 id="settings">Settings</h2>
-      {feedback("settings")}
-      <SettingsForm
-        key={project.settings.updated_at}
-        settings={project.settings}
-        editable={canEdit(role)}
-        onSave={(changes) =>
-          run(() => api<ProjectDetail>(`/api/projects/${id}/settings`, jsonInit("PATCH", changes)), "Settings saved.", "settings")
-        }
-      />
-
-      <h2 id="abilities">Assistant abilities</h2>
-      {feedback("abilities")}
-      <AbilitiesSection
-        key={project.settings.updated_at}
-        settings={project.settings}
-        editable={canEdit(role)}
-        onSave={(changes) =>
-          run(() => api<ProjectDetail>(`/api/projects/${id}/settings`, jsonInit("PATCH", changes)), "Abilities saved.", "abilities")
-        }
-      />
-
-      <h2 id="websites">Allowed websites</h2>
-      {feedback("websites")}
-      <OriginsEditor
-        origins={project.origins}
-        editable={canEdit(role)}
-        onAdd={(origin) =>
-          run(async () => {
-            await api(`/api/projects/${id}/origins`, jsonInit("POST", { origin }));
-            return api<ProjectDetail>(`/api/projects/${id}`);
-          }, "Website added.", "websites")
-        }
-        onRemove={(originId) =>
-          run(async () => {
-            await api(`/api/projects/${id}/origins/${originId}`, { method: "DELETE" });
-            return api<ProjectDetail>(`/api/projects/${id}`);
-          }, "Website removed.", "websites")
-        }
-      />
-
-      <h2 id="ai">AI settings in force</h2>
-      <AiConfigSection projectId={project.id} />
-
-      <h2 id="store">Store connection</h2>
-      <StoreSection projectId={project.id} editable={canEdit(role)} />
-
-      <h2 id="knowledge">Knowledge base</h2>
-      <KnowledgeSection projectId={project.id} editable={canEdit(role)} />
-
-      <h2 id="team">Team</h2>
-      <TeamPanel projectId={project.id} myRole={role} />
-
-      <h2 id="widget">Chat widget</h2>
-      <p>
-        Public widget id: <code>{project.public_widget_id}</code> (safe to show; it only works from the websites above).
-      </p>
-      <WidgetSnippet widgetId={project.public_widget_id} />
-      {canEdit(role) && <button onClick={rename}>Rename project</button>}
-      {canManageProject(role) && (
-        <p>
-          <button onClick={rotate}>Create a new widget id</button>{" "}
-          {project.status === "active" ? (
-            <button onClick={() => setStatus("suspended")}>Suspend project</button>
-          ) : (
-            <button onClick={() => setStatus("active")}>Re-activate project</button>
-          )}
-        </p>
-      )}
+      <div className="page-head">
+        <div>
+          <div className="title-row">
+            <h1>{project.name}</h1>
+            <span className={project.status === "suspended" ? "badge badge-warn" : "badge badge-ok"}>{project.status}</span>
+            <span className="badge">{role}</span>
+          </div>
+          {!canEdit(role) && <p className="muted">You can look, but not change anything.</p>}
+        </div>
+      </div>
+      <div className="workspace">
+        <nav className="sidenav" aria-label="Sections of this project">
+          {MENU.map((entry) => (
+            <div key={entry.group} className="sidenav-group">
+              <span className="sidenav-title">{entry.group}</span>
+              {entry.items.map(([anchor, label]) => (
+                <a key={anchor} href={`#${anchor}`} aria-current={active === anchor ? "page" : undefined}>
+                  {label}
+                </a>
+              ))}
+              {entry.group === "Activity" && <Link href={`/dashboard/projects/${project.id}/conversations`}>Conversations</Link>}
+            </div>
+          ))}
+        </nav>
+        <div className="panel">
+          {area === null && problem && <p role="alert">{problem}</p>}
+          {area === null && notice && <p role="status">{notice}</p>}
+          <Panel anchor="usage" active={active}>
+            <UsageSection projectId={project.id} />
+          </Panel>
+          <Panel anchor="requests" active={active}>
+            <RequestsSection projectId={project.id} />
+          </Panel>
+          <Panel anchor="store" active={active}>
+            <StoreSection projectId={project.id} editable={canEdit(role)} />
+          </Panel>
+          <Panel anchor="websites" active={active}>
+            {feedback("websites")}
+            <OriginsEditor
+              origins={project.origins}
+              editable={canEdit(role)}
+              onAdd={(origin) =>
+                run(async () => {
+                  await api(`/api/projects/${id}/origins`, jsonInit("POST", { origin }));
+                  return api<ProjectDetail>(`/api/projects/${id}`);
+                }, "Website added.", "websites")
+              }
+              onRemove={(originId) =>
+                run(async () => {
+                  await api(`/api/projects/${id}/origins/${originId}`, { method: "DELETE" });
+                  return api<ProjectDetail>(`/api/projects/${id}`);
+                }, "Website removed.", "websites")
+              }
+            />
+          </Panel>
+          <Panel anchor="widget" active={active}>
+            <p>
+              Public widget id: <code>{project.public_widget_id}</code> (safe to show; it only works from your allowed websites).
+            </p>
+            <WidgetSnippet widgetId={project.public_widget_id} />
+          </Panel>
+          <Panel anchor="settings" active={active}>
+            {feedback("settings")}
+            <SettingsForm
+              key={project.settings.updated_at}
+              settings={project.settings}
+              editable={canEdit(role)}
+              onSave={(changes) =>
+                run(() => api<ProjectDetail>(`/api/projects/${id}/settings`, jsonInit("PATCH", changes)), "Settings saved.", "settings")
+              }
+            />
+          </Panel>
+          <Panel anchor="abilities" active={active}>
+            {feedback("abilities")}
+            <AbilitiesSection
+              key={project.settings.updated_at}
+              settings={project.settings}
+              editable={canEdit(role)}
+              onSave={(changes) =>
+                run(() => api<ProjectDetail>(`/api/projects/${id}/settings`, jsonInit("PATCH", changes)), "Abilities saved.", "abilities")
+              }
+            />
+          </Panel>
+          <Panel anchor="knowledge" active={active}>
+            <KnowledgeSection projectId={project.id} editable={canEdit(role)} />
+          </Panel>
+          <Panel anchor="ai" active={active}>
+            <AiConfigSection projectId={project.id} />
+          </Panel>
+          <Panel anchor="team" active={active}>
+            <TeamPanel projectId={project.id} myRole={role} />
+          </Panel>
+          <Panel anchor="manage" active={active}>
+            {!canEdit(role) && <p className="muted">Only an owner or admin can change the project.</p>}
+            {canEdit(role) && (
+              <ManageRow title="Project name" about={project.name}>
+                <button onClick={rename}>Rename project</button>
+              </ManageRow>
+            )}
+            {canManageProject(role) && (
+              <>
+                <ManageRow title="Widget id" about="The old id stops working at once; update your website afterwards.">
+                  <button className="btn-danger" onClick={rotate}>
+                    Create a new widget id
+                  </button>
+                </ManageRow>
+                <ManageRow title="Project status" about="While suspended, the chat widget stops answering.">
+                  {project.status === "active" ? (
+                    <button className="btn-danger" onClick={() => setStatus("suspended")}>
+                      Suspend project
+                    </button>
+                  ) : (
+                    <button className="btn-primary" onClick={() => setStatus("active")}>
+                      Re-activate project
+                    </button>
+                  )}
+                </ManageRow>
+              </>
+            )}
+          </Panel>
+        </div>
+      </div>
     </>
+  );
+}
+
+// Every section stays mounted (only the chosen one is shown), so half-typed text is not lost when switching.
+function Panel({ anchor, active, children }: { anchor: string; active: string; children: ReactNode }) {
+  const [, label, about] = PAGES.find(([key]) => key === anchor)!;
+  return (
+    <section className="panel" hidden={active !== anchor} aria-label={label}>
+      <div className="panel-head">
+        <h2>{label}</h2>
+        <p className="muted">{about}</p>
+      </div>
+      <div className="card">{children}</div>
+    </section>
+  );
+}
+
+function ManageRow({ title, about, children }: { title: string; about: string; children: ReactNode }) {
+  return (
+    <div className="row">
+      <span className="row-text">
+        <strong>{title}</strong>
+        <small>{about}</small>
+      </span>
+      {children}
+    </div>
   );
 }

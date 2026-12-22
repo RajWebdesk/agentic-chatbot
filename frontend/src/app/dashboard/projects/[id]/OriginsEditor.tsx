@@ -27,27 +27,31 @@ export default function OriginsEditor({
   return (
     <>
       {origins.length === 0 ? (
-        <p>No website yet. The chat widget cannot start a conversation until one is added.</p>
+        <p className="empty">No website yet. The chat widget cannot start a conversation until one is added.</p>
       ) : (
-        <ul>
+        <ul className="rows">
           {origins.map((origin) => (
-            <li key={origin.id}>
-              {origin.origin}{" "}
-              {editable && <button onClick={() => void onRemove(origin.id)}>Remove</button>}
+            <li key={origin.id} className="row">
+              <span className="row-text">{origin.origin}</span>
+              {editable && (
+                <button className="btn-danger btn-small" onClick={() => void onRemove(origin.id)}>
+                  Remove
+                </button>
+              )}
             </li>
           ))}
         </ul>
       )}
       {editable && (
-        <form onSubmit={submit}>
+        <form onSubmit={submit} className="inline-form">
           <input
             value={value}
             onChange={(event) => setValue(event.target.value)}
             placeholder="https://shop.example.com"
             maxLength={300}
             aria-label="Website address"
-          />{" "}
-          <button type="submit" disabled={!value.trim()}>
+          />
+          <button type="submit" className="btn-primary" disabled={!value.trim()}>
             Add website
           </button>
         </form>

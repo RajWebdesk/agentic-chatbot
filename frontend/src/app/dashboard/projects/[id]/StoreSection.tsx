@@ -93,7 +93,11 @@ export default function StoreSection({ projectId, editable }: { projectId: strin
     <>
       {problem && <p role="alert">{problem}</p>}
       {notice && <p role="status">{notice}</p>}
-      <p>
+      <p className="status-line">
+        <span className={state.connected ? "badge badge-ok" : "badge badge-warn"}>
+          {state.connected ? "Connected" : "Not connected"}
+        </span>
+        <span>
         {state.connected ? (
           <>
             Connected to <strong>{state.shop_domain}</strong> ({state.platform}).
@@ -105,10 +109,11 @@ export default function StoreSection({ projectId, editable }: { projectId: strin
         ) : (
           "No store connected yet. The assistant cannot look up products until one is."
         )}
+        </span>
       </p>
       {editable && (
-        <form onSubmit={connect} style={{ display: "grid", gap: "0.5rem", maxWidth: "36rem" }}>
-          <label style={{ display: "grid", gap: "0.25rem" }}>
+        <form onSubmit={connect} className="form">
+          <label className="field">
             <span>Store platform</span>
             <select
               value={platform}
@@ -125,7 +130,7 @@ export default function StoreSection({ projectId, editable }: { projectId: strin
               ))}
             </select>
           </label>
-          <label style={{ display: "grid", gap: "0.25rem" }}>
+          <label className="field">
             <span>{labels.address}</span>
             <input
               value={domain}
@@ -135,7 +140,7 @@ export default function StoreSection({ projectId, editable }: { projectId: strin
               autoComplete="off"
             />
           </label>
-          <label style={{ display: "grid", gap: "0.25rem" }}>
+          <label className="field">
             <span>{labels.token}</span>
             <input
               type="password"
@@ -149,12 +154,12 @@ export default function StoreSection({ projectId, editable }: { projectId: strin
               one.
             </small>
           </label>
-          <div>
-            <button type="submit" disabled={busy || !domain.trim() || !token.trim()}>
+          <div className="actions">
+            <button type="submit" className="btn-primary" disabled={busy || !domain.trim() || !token.trim()}>
               {busy ? "Checking the store…" : state.connected ? "Replace the connection" : "Connect store"}
-            </button>{" "}
+            </button>
             {state.connected && (
-              <button type="button" onClick={() => void disconnect()}>
+              <button type="button" className="btn-danger" onClick={() => void disconnect()}>
                 Switch store off
               </button>
             )}

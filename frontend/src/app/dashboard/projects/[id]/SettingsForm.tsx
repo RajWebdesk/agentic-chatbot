@@ -55,9 +55,9 @@ export default function SettingsForm({
   }
 
   return (
-    <form onSubmit={submit} style={{ display: "grid", gap: "0.75rem", maxWidth: "40rem" }}>
+    <form onSubmit={submit} className="form-grid">
       {FIELDS.map((field) => (
-        <label key={field.key} style={{ display: "grid", gap: "0.25rem" }}>
+        <label key={field.key} className={field.kind === "textarea" ? "field field-wide" : "field"}>
           <span>{field.label}</span>
           {field.kind === "textarea" ? (
             <textarea
@@ -80,8 +80,8 @@ export default function SettingsForm({
         </label>
       ))}
       {editable && (
-        <div>
-          <button type="submit" disabled={saving}>
+        <div className="actions actions-end field-wide">
+          <button type="submit" className="btn-primary" disabled={saving}>
             {saving ? "Saving…" : "Save settings"}
           </button>
         </div>

@@ -28,8 +28,8 @@ export default function ProjectSwitcher() {
 
   if (projects.length === 0) return null;
   return (
-    <label>
-      Project{" "}
+    <label className="switcher">
+      Project
       <select
         value={params.id ?? ""}
         onChange={(event) => router.push(event.target.value ? `/dashboard/projects/${event.target.value}` : "/dashboard")}

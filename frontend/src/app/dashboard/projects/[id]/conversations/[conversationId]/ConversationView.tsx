@@ -24,42 +24,34 @@ export default function ConversationView() {
   }, [api, id, conversationId]);
 
   return (
-    <>
-      <p>
-        <Link href={`/dashboard/projects/${id}/conversations`}>← All conversations</Link>
-      </p>
+    <div className="stack">
+      <div>
+        <p>
+          <Link href={`/dashboard/projects/${id}/conversations`}>← All conversations</Link>
+        </p>
+        <h1>Conversation</h1>
+        {conversation && <small>Started {new Date(conversation.created_at).toLocaleString()}</small>}
+      </div>
       {problem && <p role="alert">{problem}</p>}
-      {!conversation && !problem && <p>Loading…</p>}
+      {!conversation && !problem && <p className="muted">Loading…</p>}
       {conversation && (
-        <>
-          <h1>Conversation</h1>
-          <p>
-            <small>Started {new Date(conversation.created_at).toLocaleString()}</small>
-          </p>
-          {conversation.messages.map((message) => (
-            <div
-              key={message.id}
-              style={{
-                margin: "0.5rem 0",
-                padding: "0.5rem 0.75rem",
-                borderRadius: 8,
-                background: message.role === "user" ? "#eef3ff" : "#f4f4f4",
-                maxWidth: "40rem",
-                whiteSpace: "pre-wrap",
-              }}
-            >
-              <strong>{message.role === "user" ? "Customer" : "Assistant"}</strong>
-              <div>{message.content}</div>
-              {message.tools.length > 0 && (
-                <small>
-                  Tools used:{" "}
-                  {message.tools.map((tool) => `${tool.tool_name}${tool.ok ? "" : ` (failed: ${tool.error_code ?? "error"})`} ${tool.duration_ms} ms`).join(", ")}
-                </small>
-              )}
-            </div>
-          ))}
-        </>
+        <div className="card">
+          <div className="chat">
+            {conversation.messages.map((message) => (
+              <div key={message.id} className={message.role === "user" ? "bubble bubble-user" : "bubble"}>
+                <strong>{message.role === "user" ? "Customer" : "Assistant"}</strong>
+                <div>{message.content}</div>
+                {message.tools.length > 0 && (
+                  <small>
+                    Tools used:{" "}
+                    {message.tools.map((tool) => `${tool.tool_name}${tool.ok ? "" : ` (failed: ${tool.error_code ?? "error"})`} ${tool.duration_ms} ms`).join(", ")}
+                  </small>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
       )}
-    </>
+    </div>
   );
 }

@@ -61,8 +61,8 @@ export default function TeamPanel({ projectId, myRole }: { projectId: string; my
       <table>
         <thead>
           <tr>
-            <th align="left">Person</th>
-            <th align="left">Role</th>
+            <th>Person</th>
+            <th>Role</th>
             <th />
           </tr>
         </thead>
@@ -92,6 +92,7 @@ export default function TeamPanel({ projectId, myRole }: { projectId: string; my
               <td>
                 {canTouch(myRole, member.role) && (
                   <button
+                    className="btn-danger btn-small"
                     onClick={() => {
                       if (window.confirm(`Remove ${member.email ?? "this person"} from the project?`))
                         void act(() => api(`/api/projects/${projectId}/members/${member.user_id}`, { method: "DELETE" }));
@@ -110,14 +111,19 @@ export default function TeamPanel({ projectId, myRole }: { projectId: string; my
         <>
           <h3>Invitations</h3>
           {invites.length === 0 ? (
-            <p>No open invitations.</p>
+            <p className="empty">No open invitations.</p>
           ) : (
-            <ul>
+            <ul className="rows">
               {invites.map((invite) => (
-                <li key={invite.id}>
-                  {invite.email} — {invite.role} (until {new Date(invite.expires_at).toLocaleDateString()}){" "}
+                <li key={invite.id} className="row">
+                  <span className="row-text">
+                    {invite.email}
+                    <small>
+                      {invite.role} · until {new Date(invite.expires_at).toLocaleDateString()}
+                    </small>
+                  </span>
                   {canTouch(myRole, invite.role) && (
-                    <button onClick={() => void act(() => api(`/api/projects/${projectId}/invites/${invite.id}`, { method: "DELETE" }))}>
+                    <button className="btn-small" onClick={() => void act(() => api(`/api/projects/${projectId}/invites/${invite.id}`, { method: "DELETE" }))}>
                       Cancel
                     </button>
                   )}
@@ -125,7 +131,7 @@ export default function TeamPanel({ projectId, myRole }: { projectId: string; my
               ))}
             </ul>
           )}
-          <form onSubmit={sendInvite}>
+          <form onSubmit={sendInvite} className="inline-form">
             <input
               type="email"
               value={email}
@@ -134,15 +140,15 @@ export default function TeamPanel({ projectId, myRole }: { projectId: string; my
               maxLength={254}
               aria-label="Email to invite"
               required
-            />{" "}
+            />
             <select value={role} onChange={(event) => setRole(event.target.value as Role)} aria-label="Role to give">
               {assignableRoles(myRole).map((value) => (
                 <option key={value} value={value}>
                   {value}
                 </option>
               ))}
-            </select>{" "}
-            <button type="submit" disabled={!email.trim()}>
+            </select>
+            <button type="submit" className="btn-primary" disabled={!email.trim()}>
               Send invitation
             </button>
           </form>

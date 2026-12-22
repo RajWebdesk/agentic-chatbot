@@ -4,6 +4,13 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
+### Changed (2026-12-22; dashboard look)
+- New dashboard design (`app/dashboard/dashboard.css`): top bar, project cards, a side menu that shows one section at a time (kept in the address, for example `#store`), cards, consistent buttons and forms, usage number tiles, chat bubbles in conversations, light and dark. Rename, suspend and widget id moved to "Manage project". No backend or API change.
+
+### Added (2026-12-22; D-091)
+- Abusive words are hidden (`app/moderation.py` and the widget) and a repeat offender is paused for a few minutes. Creative spellings and many languages are covered (`app/abuse_words.json`), and the AI flags what the list misses (D-092).
+- The widget shows short link labels ("Go to checkout", "View product"); stale links to the old chat cart are removed when the shopper's own cart is used.
+
 ### Changed (2026-12-21 live Shopify test; D-090)
 - The assistant now uses the shopper's OWN cart on a Shopify storefront (`app/browser_cart.py`, `browser_cart` in the chat request, `cart_ops` in the response, widget `readBrowserCart` and `runCartOps`; `docs/BROWSER_CART_DESIGN.md`). Simulated store page: `demo-sites/site-a/shopify-cart-demo.html`.
 - `widget.js` is no longer hidden by themes that hide empty elements (`div:empty`). The system prompt now lists cart and order abilities only when those tools are on for the project (it used to say "you cannot change the cart" always). Product details give every variant a text price and ask which variant when there are several (the response check only accepts amounts that appear as text).
