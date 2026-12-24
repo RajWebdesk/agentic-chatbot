@@ -6,6 +6,8 @@ Per-session limits do not stop a script that simply opens new sessions. A limit 
     (`TRUSTED_PROXY_HOPS`, 0 by default = the header is ignored and the direct peer is used). The Nth address from the RIGHT
     is taken, because the proxies append the address they saw; everything to the left of that is typed by the caller and
     can be anything. Wrong or missing data falls back to the direct peer, never to a value the caller chose.
+  * Where the platform's edge writes the visitor's address into a header of its own (`CLIENT_IP_HEADER`, for example
+    `cf-connecting-ip`), that is used first: how many proxies sit in between then does not matter.
   * The address is never stored. A keyed hash (HMAC with the session key) is: it can be compared and counted but not turned
     back into an address, and it cannot be brute-forced from the small space of addresses without the key. IPv6 addresses are
     reduced to their /64 network first, because one customer line owns a whole /64.
@@ -49,6 +51,10 @@ def is_direct_local_request(request: Request) -> bool:
 
 def client_address(request: Request) -> str | None:
     """The caller's address as text, or None if it cannot be known."""
+    if settings.client_ip_header:  # the platform's edge writes this one itself
+        address = _parse(request.headers.get(settings.client_ip_header, ""))
+        if address is not None:
+            return str(address)
     hops = settings.trusted_proxy_hops
     if hops > 0:
         forwarded = [part for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]

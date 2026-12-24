@@ -72,7 +72,7 @@ def two(db):
     for key, origin in (("a", SITE), ("b", "https://shop-b.example.test")):
         project = create_project(db, f"Shop {key}")
         add_origin(db, project.id, origin)
-        user = User(id=uuid.uuid4(), clerk_user_id=f"user_{uuid.uuid4().hex}", email=f"owner-{key}@example.test")
+        user = User(id=uuid.uuid4(), auth_user_id=f"user_{uuid.uuid4().hex}", email=f"owner-{key}@example.test")
         db.add(user)
         db.flush()
         db.add(ProjectMember(project_id=project.id, user_id=user.id, role="owner"))

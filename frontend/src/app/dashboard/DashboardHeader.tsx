@@ -1,7 +1,7 @@
 "use client";
 
-import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
+import AccountMenu from "./AccountMenu";
 import ProjectSwitcher from "./ProjectSwitcher";
 
 export default function DashboardHeader() {
@@ -18,7 +18,7 @@ export default function DashboardHeader() {
       </nav>
       <div className="topbar-group">
         <ProjectSwitcher />
-        <UserButton />
+        <AccountMenu />
       </div>
     </header>
   );

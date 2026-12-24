@@ -19,7 +19,7 @@ SECRET_VALUES = ("sk-live-very-secret-api-key-value", "a-very-long-session-signi
 def good(**changes) -> Settings:
     fields = dict(
         environment="production", postgres_password=SECRET_VALUES[2], token_encryption_key=Fernet.generate_key().decode(),
-        session_signing_key=SECRET_VALUES[1], clerk_issuer="https://clerk.example.com", cors_origins=["https://app.example.com"],
+        session_signing_key=SECRET_VALUES[1], supabase_url="https://abc.supabase.co", supabase_publishable_key="sb_publishable_test", cors_origins=["https://app.example.com"],
         ai_provider="gemini", gemini_api_key=SECRET_VALUES[0], gemini_model="gemini-test", gemini_key_is_paid=True,
         response_checks="enforce", log_format="json",
         limit_messages_per_session_minute=6, limit_messages_per_session_day=150, limit_messages_per_project_day=2000,
@@ -55,15 +55,15 @@ def test_anything_but_development_is_gated(name):
         ({"session_signing_key": None}, "SESSION_SIGNING_KEY"),
         ({"session_signing_key": "short"}, "SESSION_SIGNING_KEY"),
         ({"postgres_password": "chatbot"}, "POSTGRES_PASSWORD"),
-        ({"clerk_issuer": None}, "CLERK_ISSUER"),
-        ({"clerk_issuer": "http://clerk.example.com"}, "CLERK_ISSUER"),
-        ({"clerk_jwks_url": "http://clerk.example.com/jwks"}, "CLERK_JWKS_URL"),
+        ({"supabase_url": None}, "SUPABASE_URL"),
+        ({"supabase_url": "http://abc.supabase.co"}, "SUPABASE_URL"),
+        ({"supabase_publishable_key": None}, "SUPABASE_PUBLISHABLE_KEY"),
+        ({"knowledge_storage": "supabase"}, "SUPABASE_SECRET_KEY"),
         ({"cors_origins": ["http://localhost:3000"]}, "CORS_ORIGINS"),
         ({"cors_origins": ["https://localhost"]}, "CORS_ORIGINS"),
         ({"cors_origins": ["http://app.example.com"]}, "CORS_ORIGINS"),
         ({"cors_origins": ["*"]}, "CORS_ORIGINS"),
         ({"cors_origins": []}, "CORS_ORIGINS"),
-        ({"clerk_authorized_parties": ["http://app.example.com"]}, "CLERK_AUTHORIZED_PARTIES"),
         ({"ai_provider": "fake"}, "AI_PROVIDER"),
         ({"gemini_key_is_paid": False}, "GEMINI_KEY_IS_PAID"),
         ({"gemini_api_key": None}, "GEMINI_API_KEY"),
@@ -142,7 +142,8 @@ def test_the_development_database_role_is_reported_as_too_powerful():
 
 
 def run_app_import(env: dict[str, str]) -> subprocess.CompletedProcess:
-    clean = {"PATH": os.environ["PATH"], "POSTGRES_PASSWORD": "x" * 20, "DATABASE_SET_ROLE": "", **env}  # blank beats a value in .env
+    system = {name: os.environ[name] for name in ("SystemRoot",) if name in os.environ}  # Windows cannot open sockets without it
+    clean = {**system, "PATH": os.environ["PATH"], "POSTGRES_PASSWORD": "x" * 20, "DATABASE_SET_ROLE": "", **env}  # blank beats a value in .env
     return subprocess.run(
         [sys.executable, "-c", "import app.main as m; print('DOCS=' + str(m.app.openapi_url))"],
         cwd=BACKEND, env=clean, capture_output=True, text=True, timeout=120,
@@ -150,15 +151,15 @@ def run_app_import(env: dict[str, str]) -> subprocess.CompletedProcess:
 
 
 def test_the_real_application_will_not_start_in_production_with_default_settings():
-    result = run_app_import({"ENVIRONMENT": "production", "TOKEN_ENCRYPTION_KEY": "", "CLERK_ISSUER": ""})  # blank beats a value in a .env file
+    result = run_app_import({"ENVIRONMENT": "production", "TOKEN_ENCRYPTION_KEY": "", "SUPABASE_URL": ""})  # blank beats a value in a .env file
     assert result.returncode != 0 and "UnsafeConfigurationError" in result.stderr
-    assert "TOKEN_ENCRYPTION_KEY" in result.stderr and "CLERK_ISSUER" in result.stderr and "x" * 20 not in result.stderr
+    assert "TOKEN_ENCRYPTION_KEY" in result.stderr and "SUPABASE_URL" in result.stderr and "x" * 20 not in result.stderr
 
 
 def test_the_real_application_starts_with_good_settings_and_hides_its_api_pages():
     env = {
         "ENVIRONMENT": "production", "POSTGRES_PASSWORD": SECRET_VALUES[2], "TOKEN_ENCRYPTION_KEY": Fernet.generate_key().decode(),
-        "SESSION_SIGNING_KEY": SECRET_VALUES[1], "CLERK_ISSUER": "https://clerk.example.com", "CLERK_AUTHORIZED_PARTIES": '["https://app.example.com"]', "CORS_ORIGINS": '["https://app.example.com"]',
+        "SESSION_SIGNING_KEY": SECRET_VALUES[1], "SUPABASE_URL": "https://abc.supabase.co", "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test", "CORS_ORIGINS": '["https://app.example.com"]',
         "AI_PROVIDER": "gemini", "GEMINI_API_KEY": SECRET_VALUES[0], "GEMINI_MODEL": "gemini-test", "GEMINI_KEY_IS_PAID": "true",
         "LOG_FORMAT": "json", "KNOWLEDGE_STORAGE_IS_DURABLE": "true", "TRUSTED_PROXY_HOPS": "1",
     }
@@ -184,7 +185,22 @@ def test_a_settings_error_never_prints_the_values_it_was_given():
 
 def test_the_production_start_command_exits_at_once_with_unsafe_settings():
     """`python -m app.serve` must fail fast (exit 1, reasons by name) instead of leaving a crash-looping server."""
-    clean = {"PATH": os.environ["PATH"], "POSTGRES_PASSWORD": "x" * 20, "ENVIRONMENT": "production", "TOKEN_ENCRYPTION_KEY": "", "CLERK_ISSUER": ""}
+    system = {name: os.environ[name] for name in ("SystemRoot",) if name in os.environ}  # Windows cannot open sockets without it
+    clean = {**system, "PATH": os.environ["PATH"], "POSTGRES_PASSWORD": "x" * 20, "ENVIRONMENT": "production", "TOKEN_ENCRYPTION_KEY": "", "CLERK_ISSUER": ""}
     result = subprocess.run([sys.executable, "-m", "app.serve"], cwd=BACKEND, env=clean, capture_output=True, text=True, timeout=60)
     assert result.returncode == 1 and "Refusing to start" in result.stderr
     assert "TOKEN_ENCRYPTION_KEY" in result.stderr and "x" * 20 not in result.stderr
+
+
+def test_the_free_key_may_go_live_only_by_saying_so_plainly(caplog):
+    settings = good(gemini_key_is_paid=False, allow_free_ai_key_for_customers=True)
+    assert settings_problems(settings, environ={}) == []
+    with caplog.at_level("WARNING"):
+        enforce(settings, environ={})
+    assert "free AI key" in caplog.text
+    assert good(gemini_key_is_paid=False).gemini_key_may_be_used is False
+
+
+def test_supabase_storage_replaces_the_durable_folder():
+    settings = good(knowledge_storage="supabase", supabase_secret_key="sb_secret_test", knowledge_storage_is_durable=False)
+    assert settings_problems(settings, environ={}) == []

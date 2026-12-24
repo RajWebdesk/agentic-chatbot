@@ -1,11 +1,11 @@
 "use client";
 
-import { useAuth } from "@clerk/nextjs";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { canEdit, canManageProject, type ProjectDetail } from "../../../../lib/dashboardApi";
 import { jsonInit, useDashboardApi } from "../../../../lib/useDashboardApi";
+import { useSignedIn } from "../../../../lib/useSignedIn";
 import AbilitiesSection from "./AbilitiesSection";
 import AiConfigSection from "./AiConfigSection";
 import KnowledgeSection from "./KnowledgeSection";
@@ -66,7 +66,7 @@ const noHash = () => "";
 export default function ProjectPanel() {
   const { id } = useParams<{ id: string }>();
   const api = useDashboardApi();
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn } = useSignedIn();
   // Remember WHICH project was loaded, so switching projects never shows the previous one's data for a moment.
   const [loaded, setLoaded] = useState<ProjectDetail | null>(null);
   const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);

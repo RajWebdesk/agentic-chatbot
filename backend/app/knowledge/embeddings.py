@@ -153,10 +153,11 @@ def get_embedding_service() -> EmbeddingService:
         if not _secret(settings.gemini_api_key):
             raise AIConfigError("AI_PROVIDER is 'gemini' but GEMINI_API_KEY is not set.")
         # Privacy guard, same as the chat AI: a free-tier key lets Google read what we send.
-        if settings.environment != "development" and not settings.gemini_key_is_paid:
+        if not settings.gemini_key_may_be_used:
             raise AIConfigError(
                 "A free-tier Gemini key may only be used in development. "
-                "Use a paid key and set GEMINI_KEY_IS_PAID=true."
+                "Use a paid key and set GEMINI_KEY_IS_PAID=true, or accept that Google may read customer messages "
+                "by setting ALLOW_FREE_AI_KEY_FOR_CUSTOMERS=true."
             )
         return OpenAICompatibleEmbeddingService(
             api_key=_secret(settings.gemini_api_key),

@@ -25,7 +25,7 @@ from app.deps import allowed_in_project
 from app.knowledge.documents import DocumentError
 from app.knowledge.embeddings import EmbeddingService, get_embedding_service
 from app.knowledge.service import delete_document, ingest_document, list_documents
-from app.knowledge.storage import FileStorage, LocalFileStorage
+from app.knowledge.storage import FileStorage, StorageError, from_settings
 from app.schemas import KnowledgeDocumentList, KnowledgeDocumentOut
 from app.validators import reject_nul
 
@@ -41,7 +41,7 @@ _STATUS_FOR_CODE = {"too_large": 413, "duplicate": 409, "unsupported_type": 415}
 
 
 def get_storage() -> FileStorage:
-    return LocalFileStorage(settings.knowledge_storage_dir)
+    return from_settings(settings)
 
 
 def _document_problem(error: DocumentError) -> HTTPException:
@@ -95,6 +95,9 @@ async def upload_document(
         )
     except DocumentError as error:
         raise _document_problem(error) from None
+    except StorageError as error:
+        logger.error("could not store an uploaded document: %s", error)
+        raise HTTPException(status_code=503, detail="The file could not be saved right now. Try again in a moment.") from None
     return KnowledgeDocumentOut.model_validate(document)
 
 

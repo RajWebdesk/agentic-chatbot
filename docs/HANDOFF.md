@@ -1,7 +1,7 @@
 # Handoff - Central AI Commerce Assistant Platform
 
 Snapshot taken **2026-12-24**. Rewritten from scratch; the older history is in Git (`274d80d` holds the previous handoff),
-`CHANGELOG.md` and `DECISIONS.md` (up to **D-095**). Nothing in this file is a secret.
+`CHANGELOG.md` and `DECISIONS.md` (up to **D-096**). Nothing in this file is a secret.
 
 Read this first, then `SECURITY_TEST_REPORT.md` section 4 (what was fixed and what is still open).
 
@@ -14,19 +14,13 @@ development store), BigCommerce and Magento (tested against fakes only).
 
 ## 2. Where things stand
 
-- Plan Phases 1 to 9 are built. Phase 10 steps 1 to 4 are built, step 5 partly, steps 6 onward wait for hosting decisions
-  (`PHASE10_DESIGN.md` section 6). Alembic head is **0020**, applied to the development database. **Nothing is hosted.**
-- Backend tests: **2244 passed, 14 skipped** (2026-12-24). `python scripts/check_all.py --quick`: 6 of 6 passed. The full run
-  (frontend build, production image, dependency audits) was not repeated after the latest changes.
-- **Git:** `main` is at `274d80d`, pushed (abuse filter, browser cart follow-ups, dashboard redesign).
-- **UNCOMMITTED, waiting for the owner's go-ahead** (see `git status`):
-  - D-093: the chat window shows the assistant name and greeting saved in the dashboard (`GET /api/widget-config`).
-  - D-094: fixes from the security and negative testing, with `backend/tests/test_security_regressions.py` and
-    `docs/SECURITY_TEST_REPORT.md`.
-  - D-095: the second round of fixes and migration `0020`. The development database already has it, so this code and the
-    database belong together.
-  - This handoff.
-- The CI workflow (`.github/workflows/checks.yml`) is committed; its result on GitHub has not been checked.
+- Plan Phases 1 to 9 are built. Alembic head is **0020**, applied to the development database. **Nothing is hosted yet.**
+- **Now:** going live on free services (D-096): Neon, Supabase (Google sign-in and file bucket), Render, Netlify, cron-job.org,
+  free Gemini key. The code and hosting files are built and rehearsed locally; the owner's accounts are not created yet.
+  Follow `GO_LIVE.md`.
+- Not yet proven against the real services: Google sign-in, Supabase Storage, Neon, Render, Netlify (including the Next.js
+  proxy there) and the `cf-connecting-ip` header. Check them with `GO_LIVE.md` step 10.
+- Git: up to D-095 is committed and pushed (`00124db`). D-096 is uncommitted until the owner approves.
 
 ## 3. What changed recently
 

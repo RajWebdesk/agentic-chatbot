@@ -1,0 +1,54 @@
+# The backend on Render (docs/GO_LIVE.md). Values marked `sync: false` are asked for once, in Render's dashboard, and are
+# never stored in this repository. Moving to a paid plan is `plan:` here (or in the dashboard); nothing else changes.
+services:
+  - type: web
+    name: chatbot-backend
+    runtime: docker
+    plan: free
+    region: oregon  # pick the region closest to your Neon database
+    rootDir: backend
+    dockerfilePath: ./Dockerfile  # its last stage is the production image
+    dockerContext: .
+    healthCheckPath: /health  # deliberately not /health/db: a ping must not wake the database
+    autoDeployTrigger: checksPass  # deploy only what passed the GitHub checks
+    envVars:
+      - { key: PORT, value: "8000" }
+      - { key: ENVIRONMENT, value: production }
+      - { key: LOG_FORMAT, value: json }
+      - { key: WEB_CONCURRENCY, value: "1" }  # the free instance is small
+
+      # database (Neon): the application logs in as the limited role, never as the owner
+      - { key: POSTGRES_HOST, sync: false }
+      - { key: POSTGRES_PORT, value: "5432" }
+      - { key: POSTGRES_DB, sync: false }
+      - { key: POSTGRES_USER, value: chatbot_app }
+      - { key: POSTGRES_PASSWORD, sync: false }
+      - { key: PGSSLMODE, value: require }
+
+      # secrets you generate on your own computer
+      - { key: TOKEN_ENCRYPTION_KEY, sync: false }
+      - { key: SESSION_SIGNING_KEY, sync: false }
+
+      # sign-in and file storage (Supabase)
+      - { key: SUPABASE_URL, sync: false }
+      - { key: SUPABASE_PUBLISHABLE_KEY, sync: false }
+      - { key: SUPABASE_SECRET_KEY, sync: false }
+      - { key: KNOWLEDGE_STORAGE, value: supabase }
+
+      # the dashboard's address, as a JSON list: ["https://your-site.netlify.app"]
+      - { key: CORS_ORIGINS, sync: false }
+
+      # AI: the free Gemini key, chosen on purpose (Google may use and read what customers type). For a paid key set
+      # GEMINI_KEY_IS_PAID=true and remove ALLOW_FREE_AI_KEY_FOR_CUSTOMERS; for GPT see docs/DEPLOYMENT.md.
+      - { key: AI_PROVIDER, value: gemini }
+      - { key: GEMINI_API_KEY, sync: false }
+      - { key: GEMINI_MODEL, value: gemini-3.5-flash-lite }
+      - { key: GEMINI_KEY_IS_PAID, value: "false" }
+      - { key: ALLOW_FREE_AI_KEY_FOR_CUSTOMERS, value: "true" }
+      - { key: AI_MAX_OUTPUT_TOKENS, value: "1500" }
+      - { key: AI_REASONING_EFFORT, value: low }
+      - { key: RESPONSE_CHECKS, value: enforce }
+
+      # the visitor's address: Render sits behind Cloudflare, which writes this header itself
+      - { key: CLIENT_IP_HEADER, value: cf-connecting-ip }
+      - { key: TRUSTED_PROXY_HOPS, value: "1" }

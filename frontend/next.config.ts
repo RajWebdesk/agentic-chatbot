@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 
 // Security headers for every page (Phase 10, step 3). The content security policy here holds only the directives that cannot
-// break the sign-in widget or Next's own scripts: no framing, no plugins, no foreign <base>, forms only to ourselves. A full
-// script policy needs the live Clerk app to test against (Phase 10, step 8), so it is not guessed at here.
+// break sign-in or Next's own scripts: no framing, no plugins, no foreign <base>, forms only to ourselves. A full
+// script policy needs the live site to test against (Phase 10, step 8), so it is not guessed at here.
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },

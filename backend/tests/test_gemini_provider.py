@@ -12,6 +12,7 @@ from app.ai.factory import GEMINI_BASE_URL, get_ai_service
 from app.ai.openai_service import OpenAIService
 from app.ai.types import AIConfigError, AIUnavailableError, ChatMessage
 from app.config import settings
+from app.knowledge.embeddings import get_embedding_service
 from app.tools.default_registry import default_registry
 from app.tools.permissions import ALL_TOOL_NAMES
 
@@ -175,6 +176,7 @@ def gemini_settings(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(settings, "gemini_api_key", SecretStr(FAKE_KEY))
     monkeypatch.setattr(settings, "gemini_model", "gemini-test")
     monkeypatch.setattr(settings, "gemini_key_is_paid", False)
+    monkeypatch.setattr(settings, "allow_free_ai_key_for_customers", False)
     monkeypatch.setattr(settings, "environment", "development")
 
 
@@ -208,6 +210,13 @@ def test_a_free_key_is_refused_outside_development(gemini_settings, monkeypatch)
     monkeypatch.setattr(settings, "environment", "production")
     with pytest.raises(AIConfigError, match="free-tier"):
         get_ai_service()
+
+
+def test_the_owner_can_choose_to_serve_customers_on_the_free_key(gemini_settings, monkeypatch):
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "allow_free_ai_key_for_customers", True)
+    assert get_ai_service().model == "gemini-test"
+    assert get_embedding_service().model
 
 
 def test_a_key_declared_paid_is_allowed_outside_development(gemini_settings, monkeypatch):

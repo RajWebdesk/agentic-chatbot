@@ -2,7 +2,9 @@
 
 Written before a hosting provider was chosen (owner question 1), so every step says WHAT must be true, not which button to press.
 When the provider is chosen, add a short "On <provider>" section at the end. Staging and production use the same steps with different
-values and different accounts, databases, keys and Clerk applications. Nothing from staging is ever reused in production.
+values and different accounts, databases, keys and Supabase projects. Nothing from staging is ever reused in production.
+
+**The free setup the owner chose (Neon, Supabase, Render, Netlify) has its own step-by-step guide: `GO_LIVE.md`.**
 
 ## 1. What runs where
 
@@ -11,7 +13,7 @@ values and different accounts, databases, keys and Clerk applications. Nothing f
 | Backend | the production image (`docker build --target production ./backend`) | starts with `python -m app.serve`; exits 1 and names the problem if settings are unsafe; listens on 8000; health check `/health` |
 | Database | PostgreSQL 16 with the `vector` extension | private network only, TLS, automatic daily backups (point-in-time recovery if offered) |
 | Frontend | Next.js 16 (dashboard, sign-in, `widget.js`) | any host that runs Next.js; set the variables in section 4 |
-| Sign-in | a Clerk application per environment | the backend only verifies tokens |
+| Sign-in | a Supabase project per environment | the backend only verifies tokens |
 | Domain | one domain, three names: `app.` (dashboard and `widget.js`), `api.` (backend), the apex for a public page | HTTPS on all; the host's proxy terminates TLS |
 
 ## 2. Database, first time (once per environment)
@@ -36,7 +38,7 @@ Create each once per environment; never reuse across environments; never put one
 | `SESSION_SIGNING_KEY` | `python -m scripts.make_session_key`. Changing it ends every visitor session (harmless, they restart) |
 | `POSTGRES_PASSWORD` | a long random password for `chatbot_app` |
 | `GEMINI_API_KEY` | a key from a billing-enabled Google Cloud project, with a monthly budget alert set in Google's console |
-| Clerk keys | from that environment's own Clerk application |
+| `SUPABASE_SECRET_KEY` | from that environment's own Supabase project (server only) |
 
 Rotation: change the value in the secret store, redeploy. `TOKEN_ENCRYPTION_KEY` cannot be rotated without re-saving every store connection.
 
@@ -47,8 +49,7 @@ Backend: `backend/.env.production.example` lists every setting with its safe val
 | Variable | Value |
 |---|---|
 | `NEXT_PUBLIC_API_URL` | the backend's https address |
-| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY` | that environment's Clerk keys |
-| `NEXT_PUBLIC_CLERK_SIGN_IN_URL` etc. | as in `frontend/.env.example` |
+| `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | that environment's Supabase project (public values) |
 
 `TRUSTED_PROXY_HOPS` must be the number of proxies in front of the backend (1 on most platforms); the backend refuses to start
 with 0, because every visitor would then share one address limit.
@@ -62,8 +63,8 @@ with 0, because every visitor would then share one address limit.
    between models; keeping it may hide every document.
 4. Run the evaluation (`backend/evals/run_eval.py`) before customers see it.
 
-In Clerk: add the `email` and `email_verified` claims to the session token, set the allowed origins to the dashboard's address, and
-set the backend's `CLERK_ISSUER` and `CLERK_AUTHORIZED_PARTIES` to match.
+Sign-in (Supabase): switch on the Google provider, set the Site URL and the `/auth/callback` redirect URL to the dashboard's
+address, and use an asymmetric signing key (ES256 or RS256). Steps in `GO_LIVE.md`.
 
 ## 5. Deploy, check, roll back
 
@@ -95,5 +96,5 @@ Where the host has no scheduler, run one extra worker from the same image, with 
 
 ## 8. Before the first real customer
 
-`docs/PHASE10_DESIGN.md` section 7, steps 7 to 11. In short: monitoring and alerts, Clerk live, live checks on a real store, failure
+`docs/PHASE10_DESIGN.md` section 7, steps 7 to 11. In short: monitoring and alerts, live sign-in, live checks on a real store, failure
 drills, restore rehearsal, AI evaluation on the paid key, privacy notice and merchant terms checked by a lawyer.

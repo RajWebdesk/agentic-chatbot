@@ -33,6 +33,17 @@ def request(peer: str | None = "10.0.0.9", forwarded: str | None = None) -> Requ
 # ---------------------------------------------------------------- reading the address
 
 
+def test_the_platforms_own_header_is_used_first_and_only_when_it_is_named(monkeypatch):
+    with_header = Request({"type": "http", "client": ("10.0.0.1", 1), "headers": [
+        (b"cf-connecting-ip", b"198.51.100.9"), (b"x-forwarded-for", b"6.6.6.6, 172.68.0.1")]})
+    monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
+    monkeypatch.setattr(settings, "client_ip_header", None)
+    assert client_address(with_header) == "172.68.0.1"  # not named: the header is just caller text
+    monkeypatch.setattr(settings, "client_ip_header", "cf-connecting-ip")
+    assert client_address(with_header) == "198.51.100.9"
+    assert client_address(request("10.0.0.1", forwarded="6.6.6.6, 203.0.113.5")) == "203.0.113.5"  # header missing
+
+
 def test_without_trusted_proxies_the_forwarded_header_is_ignored(monkeypatch):
     monkeypatch.setattr(settings, "trusted_proxy_hops", 0)
     assert client_address(request("203.0.113.7", forwarded="1.2.3.4")) == "203.0.113.7"

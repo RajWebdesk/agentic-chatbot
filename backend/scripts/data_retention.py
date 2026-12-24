@@ -24,7 +24,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.db import SessionLocal
-from app.knowledge.storage import LocalFileStorage
+from app.knowledge.storage import from_settings
 from app.models import Project
 from app.retention import delete_project, delete_visitor_data, preview, purge
 
@@ -93,7 +93,7 @@ def main(argv: list[str] | None = None) -> int:
             counts = delete_visitor_data(db, args.project)
             db.commit()
         else:
-            counts = delete_project(db, args.project, LocalFileStorage(settings.knowledge_storage_dir))
+            counts = delete_project(db, args.project, from_settings(settings))
         print("Removed:", counts.as_dict())
         for note in counts.notes:
             print("Note:", note)

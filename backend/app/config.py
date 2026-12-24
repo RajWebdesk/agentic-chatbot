@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # and human reviewers may read them. Such a key may only be used in development, with
     # test data. Set this to true ONLY for a key from a billing-enabled Google Cloud project.
     gemini_key_is_paid: bool = False
+    # Going live on the free key is the owner's explicit choice (D-096), recorded here rather than by claiming the key is paid.
+    # It means Google may use and read what customers type. Remove it once the key is paid or the provider is OpenAI.
+    allow_free_ai_key_for_customers: bool = False
     ai_timeout_seconds: float = 30.0
     # Thinking models (Gemini 3.x) spend part of this budget on hidden reasoning, so
     # 500 can be too small for them: raise it (for example 1500) together with
@@ -127,6 +130,10 @@ class Settings(BaseSettings):
     # How many proxies sit in front of the backend (they each append to X-Forwarded-For). 0 = ignore the header and use the
     # direct peer. A wrong value makes every visitor look like the proxy, or lets a caller choose their own address.
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+    # A header the hosting platform's own edge ALWAYS overwrites with the visitor's address (on Render, which sits behind
+    # Cloudflare: "cf-connecting-ip"). Used first when set. Never set it on a host that does not overwrite it: a caller could
+    # then choose their own address and dodge the per-address limits.
+    client_ip_header: str | None = None
 
     # Guessing limits for order lookups (Phase 9, D-085): a wrong order number or contact counts as a failed try. 0 = off.
     limit_order_failures_per_session_hour: int = Field(default=5, ge=0)
@@ -140,14 +147,16 @@ class Settings(BaseSettings):
     limit_support_requests_per_session_hour: int = Field(default=3, ge=0)
     limit_order_failures_per_project_hour: int = Field(default=100, ge=0)
 
-    # Dashboard login with Clerk (Phase 7, D-082). The backend only VERIFIES Clerk's session tokens, which needs no secret:
-    # the issuer is your Clerk "Frontend API URL" (for example https://something.clerk.accounts.dev). Leave it empty and
-    # every dashboard request that sends a token is answered 503 (fail closed). The signing keys are fetched from
-    # `<issuer>/.well-known/jwks.json` unless CLERK_JWKS_URL says otherwise.
-    clerk_issuer: str | None = None
-    clerk_jwks_url: str | None = None
-    # Websites allowed to have signed the token in (Clerk's `azp` claim). Empty: the CORS origins.
-    clerk_authorized_parties: list[str] = []
+    # Dashboard login with Supabase Auth (decision D-096). SUPABASE_URL is the project address (https://<ref>.supabase.co).
+    # The backend only VERIFIES the access tokens, with Supabase's public keys; leave the address empty and every dashboard
+    # request that sends a token is answered 503 (fail closed). The publishable key is public (the browser has it too) and is
+    # used to confirm an invited person's email address.
+    supabase_url: str | None = None
+    supabase_publishable_key: str | None = None
+    # The SECRET key (server only): needed just for KNOWLEDGE_STORAGE=supabase. Never put it in the frontend.
+    supabase_secret_key: SecretStr | None = None
+    # Sign-in providers that prove an email address is the person's own; only these can accept an invitation by email.
+    auth_trusted_email_providers: list[str] = ["google"]
 
     # Chat limits. They cap cost and abuse: a long message or a huge history means a
     # bigger (more expensive) AI request.
@@ -194,8 +203,11 @@ class Settings(BaseSettings):
     # and 2 of 10 off-topic ones leaked (D-057). Re-measure with real documents and when the
     # embedding model changes (scores are NOT comparable between models).
     knowledge_min_similarity: float = 0.60
-    # Where original uploaded files are kept (Git-ignored: `uploads/`). Phase 10 can swap this
-    # for cloud storage behind the same small interface.
+    # Where original uploaded files are kept: "local" is the folder below (Git-ignored: `uploads/`); "supabase" is a PRIVATE
+    # bucket in Supabase Storage, for hosts whose own disk does not survive a restart (needs SUPABASE_URL and
+    # SUPABASE_SECRET_KEY). Both sit behind the same small interface (app/knowledge/storage.py).
+    knowledge_storage: Literal["local", "supabase"] = "local"
+    knowledge_storage_bucket: str = "knowledge"
     knowledge_storage_dir: Path = BACKEND_DIR / "uploads" / "knowledge"
     # Say so when that folder is on storage that survives a restart or a new deployment (a mounted volume). A container's own disk
     # does not, and a lost original file is lost for good. Outside development the start-up gate refuses to run unless this is true.
@@ -230,8 +242,10 @@ class Settings(BaseSettings):
         "ai_reasoning_effort",
         "token_encryption_key",
         "session_signing_key",
-        "clerk_issuer",
-        "clerk_jwks_url",
+        "client_ip_header",
+        "supabase_url",
+        "supabase_publishable_key",
+        "supabase_secret_key",
         "knowledge_embedding_model",
         "database_set_role",
         "ai_temperature",
@@ -254,6 +268,11 @@ class Settings(BaseSettings):
         if value is not None and not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", value):
             raise ValueError("DATABASE_SET_ROLE must be a plain lower-case database role name")
         return value
+
+    @property
+    def gemini_key_may_be_used(self) -> bool:
+        """A free-tier key is for test data only, unless the owner chose otherwise for the live site."""
+        return self.environment == "development" or self.gemini_key_is_paid or self.allow_free_ai_key_for_customers
 
     @property
     def database_url(self) -> URL:

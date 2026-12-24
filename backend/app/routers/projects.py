@@ -1,7 +1,7 @@
 """Project management endpoints (Phase 6, tasks 6.2, 6.3, 6.9 and 6.10).
 
-Who is calling comes from `get_current_user_id` (`app/deps.py`): a verified Clerk session token (Phase 7, D-082); in
-development only, the `X-Dev-User-Id` header also works, so tests need no Clerk. Every endpoint checks the caller's ROLE in
+Who is calling comes from `get_current_user_id` (`app/deps.py`): a verified Supabase access token (Phase 7, D-082); in
+development only, the `X-Dev-User-Id` header also works, so tests need no Supabase. Every endpoint checks the caller's ROLE in
 the project first (`app/access.py`, decision D-076): a person who is not a member gets "not found", a member without the
 permission gets "forbidden". They are management endpoints, not the customer chat path: the customer path never takes a
 project from the request (see `app/deps.py`).

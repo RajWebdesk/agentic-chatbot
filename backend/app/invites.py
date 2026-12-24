@@ -5,8 +5,8 @@ invite, they become a member and the invite is deleted (single use). Invites exp
 cancelled. The rules about who may invite whom are the member rules (`app/members.py`): only an owner may invite an owner.
 Functions change the session they are given and do not commit: the caller does.
 
-Email is never a way in by itself: acceptance needs the email Clerk reports AND Clerk saying it is verified, so typing
-someone else's address into a sign-up form gives nothing.
+Email is never a way in by itself: acceptance needs the account's email AND a trusted sign-in provider confirming that the
+person owns it (`app/auth.py`, `email_is_confirmed`), so typing someone else's address into a sign-up form gives nothing.
 """
 
 import uuid
@@ -77,6 +77,14 @@ def cancel_invite(db: Session, project_id: uuid.UUID, actor_role: str | None, in
     _check_actor(actor_role, target_role=None, current_role=invite.role)  # an admin cannot cancel an owner invite
     db.delete(invite)
     db.flush()
+
+
+def has_open_invite(db: Session, email: str) -> bool:
+    """Whether anything is waiting for this address (only then is it worth confirming that the person owns it)."""
+    address = _clean_email(email)
+    return db.scalar(
+        select(ProjectInvite.id).where(func.lower(ProjectInvite.email) == address, ProjectInvite.expires_at > _now()).limit(1)
+    ) is not None
 
 
 def accept_invites(db: Session, user: User, *, email_verified: bool) -> int:

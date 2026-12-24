@@ -47,10 +47,11 @@ def get_ai_service() -> AIService:
             raise AIConfigError("AI_PROVIDER is 'gemini' but GEMINI_MODEL is not set.")
         # Privacy guard: a free-tier key lets Google read and reuse what we send, so it must
         # never serve real customers. Outside development only a key declared paid is allowed.
-        if settings.environment != "development" and not settings.gemini_key_is_paid:
+        if not settings.gemini_key_may_be_used:
             raise AIConfigError(
                 "A free-tier Gemini key may only be used in development. "
-                "Use a paid key and set GEMINI_KEY_IS_PAID=true."
+                "Use a paid key and set GEMINI_KEY_IS_PAID=true, or accept that Google may read customer messages "
+                "by setting ALLOW_FREE_AI_KEY_FOR_CUSTOMERS=true."
             )
 
         from app.ai.openai_service import OpenAIService

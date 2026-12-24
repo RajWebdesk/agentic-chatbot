@@ -98,18 +98,27 @@ def ingest_document(
     except IntegrityError:
         db.rollback()
         if key:
-            storage.delete(key)
+            _remove_file(storage, key)
         raise _DUPLICATE from None  # two identical uploads raced; the unique rule caught the second
     except Exception:
         db.rollback()
         if key:
-            storage.delete(key)
+            _remove_file(storage, key)
         raise
     logger.info(
         "knowledge document saved (project=%s, document=%s, kind=%s, chunks=%d)",
         project_id, document.id, document.kind, len(chunks),
     )
     return document
+
+
+def _remove_file(storage: FileStorage, key: str) -> None:
+    """Remove an original file after the database no longer points at it. A store that cannot be reached leaves the file
+    behind (noted in the log by its ids); it must not turn a finished delete, or the real upload error, into another one."""
+    try:
+        storage.delete(key)
+    except OSError as exc:
+        logger.warning("could not remove stored file %s: %s", key, exc)
 
 
 def list_documents(db: Session, *, project_id: uuid.UUID) -> list[KnowledgeDocument]:
@@ -137,7 +146,7 @@ def delete_document(
     db.delete(document)  # the database deletes its pieces (ON DELETE CASCADE)
     db.commit()
     if key:
-        storage.delete(key)
+        _remove_file(storage, key)
     logger.info("knowledge document deleted (project=%s, document=%s)", project_id, document_id)
     return True
 

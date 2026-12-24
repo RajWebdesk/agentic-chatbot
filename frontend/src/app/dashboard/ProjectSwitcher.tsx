@@ -1,16 +1,16 @@
 "use client";
 
-import { useAuth } from "@clerk/nextjs";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ProjectListItem } from "../../lib/dashboardApi";
 import { useDashboardApi } from "../../lib/useDashboardApi";
+import { useSignedIn } from "../../lib/useSignedIn";
 
 // Lists only the projects the backend says this person belongs to (authorized switching, task 7.5).
 // The project in the address bar is only a convenience: every request is checked by the backend again.
 export default function ProjectSwitcher() {
   const api = useDashboardApi();
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn } = useSignedIn();
   const router = useRouter();
   const params = useParams<{ id?: string }>();
   const [projects, setProjects] = useState<ProjectListItem[]>([]);

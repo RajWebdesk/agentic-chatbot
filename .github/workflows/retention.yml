@@ -1,0 +1,35 @@
+# Daily clean-up of old visitor data in the LIVE database (docs/GO_LIVE.md). The free backend host has no scheduler, and the
+# owner login this needs must not sit in the web server's settings, so it runs here with secrets you add in GitHub
+# (Settings > Secrets and variables > Actions). It does nothing until the variable LIVE_CLEANUP is set to "on".
+name: live clean-up
+
+on:
+  schedule:
+    - cron: "23 3 * * *"  # every day, 03:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  purge:
+    if: ${{ vars.LIVE_CLEANUP == 'on' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the backend's pinned packages
+        run: pip install uv==0.12.24 && uv sync --frozen
+        working-directory: backend
+      - name: Remove visitor data older than the retention settings
+        run: uv run python -m scripts.data_retention purge
+        working-directory: backend
+        env:
+          POSTGRES_HOST: ${{ secrets.LIVE_DB_HOST }}
+          POSTGRES_DB: ${{ secrets.LIVE_DB_NAME }}
+          POSTGRES_USER: ${{ secrets.LIVE_DB_OWNER }}
+          POSTGRES_PASSWORD: ${{ secrets.LIVE_DB_OWNER_PASSWORD }}
+          PGSSLMODE: require

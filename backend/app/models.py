@@ -152,17 +152,18 @@ MEMBER_ROLES = ("owner", "admin", "staff")
 
 
 class User(Base):
-    """A dashboard user (Phase 7, D-082). Login itself is Clerk's job; this row only maps the Clerk user to OUR id.
+    """A dashboard user (Phase 7, D-082). Login itself is Supabase Auth's job; this row only maps the Supabase user to OUR id.
 
     `project_members.user_id` holds this `id`. It has no foreign key on purpose: development and test users made with the
-    development-only header have no row here. The email is the one Clerk reports; nothing else about the person is kept.
+    development-only header have no row here. The email is the one Supabase reports; nothing else about the person is kept.
     """
 
     __tablename__ = "users"
     __table_args__ = (Index("ix_users_email_lower", func.lower(text("email"))),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
-    clerk_user_id: Mapped[str] = mapped_column(String(100), unique=True)
+    # The sign-in provider's id for this person. The column keeps its first name (from Clerk) so no data has to move.
+    auth_user_id: Mapped[str] = mapped_column("clerk_user_id", String(100), unique=True)
     email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

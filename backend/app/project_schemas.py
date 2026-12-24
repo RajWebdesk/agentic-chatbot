@@ -149,7 +149,7 @@ class MemberOut(BaseModel):
     user_id: uuid.UUID
     role: str
     created_at: datetime
-    email: str | None = None  # known only for people who signed in through Clerk
+    email: str | None = None  # known only for people who signed in through Supabase
 
 
 class MemberList(BaseModel):

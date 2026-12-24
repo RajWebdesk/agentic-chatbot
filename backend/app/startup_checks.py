@@ -67,22 +67,23 @@ def settings_problems(settings: Settings, environ: Mapping[str, str] | None = No
         problems.append(f"POSTGRES_PASSWORD is shorter than {MIN_DATABASE_PASSWORD_CHARS} characters.")
 
     # --- login
-    if not settings.clerk_issuer or not settings.clerk_issuer.startswith("https://"):
-        problems.append("CLERK_ISSUER is not set to an https address (the dashboard could not verify any sign-in).")
-    if settings.clerk_jwks_url and not settings.clerk_jwks_url.startswith("https://"):
-        problems.append("CLERK_JWKS_URL is not an https address.")
+    if not settings.supabase_url or not settings.supabase_url.startswith("https://"):
+        problems.append("SUPABASE_URL is not set to an https address (the dashboard could not verify any sign-in).")
+    if not settings.supabase_publishable_key:
+        problems.append("SUPABASE_PUBLISHABLE_KEY is not set (nobody could accept an invitation).")
 
     # --- who may call the API from a browser
     if not settings.cors_origins or any(_origin_problem(o) for o in settings.cors_origins):
         problems.append("CORS_ORIGINS must list only https website addresses (no localhost, no '*').")
-    if any(_origin_problem(o) for o in settings.clerk_authorized_parties):
-        problems.append("CLERK_AUTHORIZED_PARTIES must list only https website addresses.")
 
     # --- the AI
     if settings.ai_provider == "fake":
         problems.append("AI_PROVIDER is 'fake' (canned replies): choose a real provider.")
-    elif settings.ai_provider == "gemini" and not settings.gemini_key_is_paid:
-        problems.append("GEMINI_KEY_IS_PAID is not true: a free-tier key may only serve test data (D-045).")
+    elif settings.ai_provider == "gemini" and not (settings.gemini_key_is_paid or settings.allow_free_ai_key_for_customers):
+        problems.append(
+            "GEMINI_KEY_IS_PAID is not true: a free-tier key lets Google read customer messages (D-045). Use a paid key, "
+            "or set ALLOW_FREE_AI_KEY_FOR_CUSTOMERS=true to accept that."
+        )
     elif settings.ai_provider == "gemini" and (settings.gemini_api_key is None or not settings.gemini_model):
         problems.append("GEMINI_API_KEY or GEMINI_MODEL is not set.")
     elif settings.ai_provider == "openai" and (settings.openai_api_key is None or not settings.openai_model):
@@ -111,8 +112,11 @@ def settings_problems(settings: Settings, environ: Mapping[str, str] | None = No
         problems.append("TRUSTED_PROXY_HOPS is 0: behind the hosting proxy every visitor would look like one address and share its limits (set the number of proxies, usually 1).")
 
     # --- uploaded files must live on durable storage
-    if not settings.knowledge_storage_is_durable:
-        problems.append("KNOWLEDGE_STORAGE_IS_DURABLE is not true: uploaded documents would be lost when the container is replaced (mount a volume and set it).")
+    if settings.knowledge_storage == "supabase":
+        if not settings.supabase_secret_key:
+            problems.append("SUPABASE_SECRET_KEY is not set (uploaded documents could not be saved).")
+    elif not settings.knowledge_storage_is_durable:
+        problems.append("KNOWLEDGE_STORAGE_IS_DURABLE is not true: uploaded documents would be lost when the container is replaced (mount a volume and set it, or use KNOWLEDGE_STORAGE=supabase).")
 
     # --- logs
     if settings.log_format != "json":
@@ -137,6 +141,8 @@ def enforce(settings: Settings, connection: Connection | None = None, environ: M
     """Raise UnsafeConfigurationError when the settings are unsafe outside development. A no-op in development."""
     if is_development(settings):
         return
+    if settings.ai_provider == "gemini" and not settings.gemini_key_is_paid and settings.allow_free_ai_key_for_customers:
+        logger.warning("the free AI key is serving real customers: Google may use and read what they type")
     problems = settings_problems(settings, environ)
     if connection is not None:
         problems += database_problems(connection)

@@ -1,6 +1,6 @@
 import { API_URL } from "./api";
 
-// Calls the backend as the signed-in dashboard user: the Clerk session token goes in the Authorization header.
+// Calls the backend as the signed-in dashboard user: the Supabase access token goes in the Authorization header.
 // The backend verifies it on every call and decides what this person may see; nothing here is trusted.
 export class DashboardApiError extends Error {
   readonly status: number | null;

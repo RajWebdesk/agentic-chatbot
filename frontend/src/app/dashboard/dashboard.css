@@ -271,6 +271,34 @@
   font-weight: 700;
 }
 
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.account-email {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.signin {
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.signin-box {
+  width: 100%;
+  max-width: 22rem;
+  padding: 2rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
 .switcher {
   display: flex;
   align-items: center;

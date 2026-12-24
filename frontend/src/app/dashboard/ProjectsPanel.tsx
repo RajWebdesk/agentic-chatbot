@@ -1,15 +1,15 @@
 "use client";
 
-import { useAuth } from "@clerk/nextjs";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import type { ProjectDetail, ProjectListItem } from "../../lib/dashboardApi";
 import { jsonInit, useDashboardApi } from "../../lib/useDashboardApi";
+import { useSignedIn } from "../../lib/useSignedIn";
 
 export default function ProjectsPanel() {
   const api = useDashboardApi();
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn } = useSignedIn();
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectListItem[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
