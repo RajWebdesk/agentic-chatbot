@@ -14,7 +14,8 @@ from app.ai.types import AIConfigError, AIServiceError, AITimeoutError, AIUnavai
 from app.config import settings
 from app.db import engine, get_db
 from app.main import app
-from app.models import DEFAULT_PROJECT_ID, Conversation, Message, Project, ToolCall
+from app.models import DEFAULT_PROJECT_ID, Conversation, Message, Project, ProjectOrigin, ProjectSettings, ToolCall
+from app.sessions import create_session
 
 
 @pytest.fixture
@@ -369,3 +370,26 @@ def test_nul_character_is_rejected_cleanly_not_a_server_error(
     response = client.post("/api/chat", json={"message": "hello\u0000world"})
     assert response.status_code == 422
     assert fake_ai.calls == []
+
+
+# --- the owner's saved details (D-098) ---
+
+
+def test_the_assistant_is_told_the_saved_details_and_the_website_the_visitor_is_on(
+    client: TestClient, db: Session, fake_ai: FakeAIService
+):
+    site = "https://details-test.example.test"
+    row = db.get(ProjectSettings, DEFAULT_PROJECT_ID) or ProjectSettings(project_id=DEFAULT_PROJECT_ID)
+    row.greeting, row.support_email = "Namaste!", "help@details-test.example.test"
+    db.add(row)
+    db.add(ProjectOrigin(project_id=DEFAULT_PROJECT_ID, origin=site))
+    db.flush()
+    _, token = create_session(db, DEFAULT_PROJECT_ID, site)
+    db.commit()
+
+    assert client.post("/api/chat", json={"message": "hi"}, headers={"X-Session-Token": token}).status_code == 200
+
+    prompt = fake_ai.calls[-1][0].content
+    assert f"Website: {site} ." in prompt
+    assert "Support email: help@details-test.example.test ." in prompt
+    assert 'Greeting: "Namaste!"' in prompt

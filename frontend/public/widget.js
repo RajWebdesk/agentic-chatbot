@@ -143,12 +143,19 @@
 
   // The assistant's name and greeting as saved in the dashboard. Never holds the chat up: after a few seconds, or on any
   // error, the defaults stay.
-  function loadConfig() {
+  // A backend that was asleep can answer later than that: `late` is then called with the settings when they arrive.
+  function loadConfig(late) {
     if (TAG_TITLE && TAG_GREETING) return Promise.resolve(null);
-    return Promise.race([
-      request("/api/widget-config", { method: "GET", headers: { "X-Widget-Id": WIDGET_ID } }).catch(function () { return null; }),
-      new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 4000); })
-    ]);
+    var asked = request("/api/widget-config", { method: "GET", headers: { "X-Widget-Id": WIDGET_ID } }).catch(function () { return null; });
+    return new Promise(function (resolve) {
+      var gaveUp = false;
+      var timer = setTimeout(function () { gaveUp = true; resolve(null); }, 4000);
+      asked.then(function (config) {
+        clearTimeout(timer);
+        if (!gaveUp) resolve(config);
+        else if (config) late(config);
+      });
+    });
   }
 
   // Several calls may need a session at once: they share one request.
@@ -695,7 +702,7 @@
       launcher.setAttribute("aria-label", "Close chat");
       if (!greeted) {
         greeted = true;
-        var configured = loadConfig().then(function (config) {
+        var apply = function (config) {
           if (!config) return;
           if (!TAG_TITLE && typeof config.chatbot_name === "string" && config.chatbot_name.trim()) {
             title = config.chatbot_name.trim().slice(0, 40);
@@ -703,9 +710,13 @@
             panel.setAttribute("aria-label", title);
           }
           if (!TAG_GREETING && typeof config.greeting === "string" && config.greeting.trim()) greeting = config.greeting.trim().slice(0, 300);
-        });
+          // Settings that arrived late replace the default greeting, as long as nothing else has been said yet.
+          if (opening && log.children.length === 1 && log.firstChild === opening) opening.textContent = greeting;
+        };
+        var opening = null;
+        var configured = loadConfig(apply).then(apply);
         Promise.all([restore(), configured]).then(function (results) {
-          if (!results[0] && !log.children.length) bubble("bot", greeting, false);
+          if (!results[0] && !log.children.length) opening = bubble("bot", greeting, false);
           input.focus();
         });
       }

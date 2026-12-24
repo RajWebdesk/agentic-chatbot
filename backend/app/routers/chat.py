@@ -168,6 +168,7 @@ def chat(
         | (CART_TOOL_NAMES if carts_allowed else frozenset()),
         session_id=visitor.session_id,
         browser_cart=browser_cart,
+        support_email=visitor.support_email,
         knowledge_limit=visitor.knowledge_top_k,
         knowledge_min_similarity=visitor.knowledge_similarity_cutoff,
     )
@@ -184,7 +185,11 @@ def chat(
             project_instructions=visitor.project_instructions,
             carts=carts_allowed,
             orders=orders_allowed,
+            website=visitor.website,
+            support_email=visitor.support_email,
+            greeting=visitor.greeting,
         ),
+        store_facts="\n".join(filter(None, (visitor.website, visitor.greeting, visitor.project_instructions))),
     )
     latency_ms = round((time.perf_counter() - started) * 1000)  # the whole answer: AI and tools together
     reply_text = agent.text.replace("\x00", "")  # PostgreSQL cannot store NUL characters

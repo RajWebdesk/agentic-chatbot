@@ -87,7 +87,7 @@ class PgVectorKnowledgeBase:
             if row.similarity >= threshold
         ]
         logger.info(
-            "knowledge search (project=%s): %d of %d pieces were similar enough",
-            self._project_id, len(snippets), len(rows),
+            "knowledge search (project=%s): %d of %d pieces were similar enough (best %.2f, cut-off %.2f)",
+            self._project_id, len(snippets), len(rows), rows[0].similarity if rows else 0.0, threshold,
         )
         return snippets

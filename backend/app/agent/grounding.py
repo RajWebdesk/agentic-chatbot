@@ -8,6 +8,7 @@ An answer is checked against what it was allowed to know:
   * the results of the tools run for this question (prices and links),
   * the assistant's own earlier answers in the conversation (a follow-up may repeat a price it already
     gave, and those answers were checked when they were sent),
+  * what the store owner saved for customers: website, greeting and notes (D-098),
   * the customer's own messages (only numbers: "under 700 rupees" lets the answer say 700).
 
 What is checked, and what is not:
@@ -105,9 +106,10 @@ def check_grounding(
     tool_results: str,
     earlier_answers: Sequence[str] = (),
     customer_messages: Sequence[str] = (),
+    store_facts: str = "",
 ) -> list[Violation]:
     """Everything in `answer` that it had no source for. Empty means the answer is grounded."""
-    known_text = " ".join([tool_results, *earlier_answers])
+    known_text = " ".join([tool_results, *earlier_answers, store_facts])
     known_prices = priced_amounts_in(known_text)
     known_numbers = {number for _, number in known_prices}
     known_amounts = amounts_in(known_text)

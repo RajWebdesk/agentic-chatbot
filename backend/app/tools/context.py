@@ -48,6 +48,8 @@ class ToolContext:
     # tools queue for the widget to run on it. When `browser_cart` is set the cart tools use it instead of a server-side cart.
     browser_cart: BrowserCart | None = None
     cart_ops: list[CartOp] = field(default_factory=list, repr=False)
+    # The project's saved support address, given to the customer along with a request for a person (D-098).
+    support_email: str | None = None
 
     @classmethod
     def for_project(
@@ -59,6 +61,7 @@ class ToolContext:
         knowledge_min_similarity: float | None = None,
         session_id: uuid.UUID | None = None,
         browser_cart: BrowserCart | None = None,
+        support_email: str | None = None,
     ) -> "ToolContext":
         """The context for a project the backend has resolved.
 
@@ -72,6 +75,7 @@ class ToolContext:
             knowledge_min_similarity=knowledge_min_similarity,
             session_id=session_id,
             browser_cart=browser_cart,
+            support_email=support_email,
         )
 
     def commerce(self) -> CommerceAdapter:

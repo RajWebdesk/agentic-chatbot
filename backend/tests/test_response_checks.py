@@ -172,3 +172,24 @@ def test_a_failed_check_is_logged_for_the_developer(ctx, product, caplog):
         run(ai, ctx)
     messages = " | ".join(r.message for r in caplog.records)
     assert "response check failed" in messages and "still ungrounded" in messages
+
+
+# ---------------------------------------------------------------- links the store owner saved (D-098)
+
+
+def test_the_stores_own_website_may_be_given_without_a_tool(ctx):
+    answer = "Our website is https://shop.example.test/"
+    result = run_agent(
+        ScriptedAIService([text(answer)]), default_registry, ctx, [], "what is your website?", system_prompt="test prompt",
+        store_facts="https://shop.example.test",
+    )
+    assert (result.text, result.guard) == (answer, "ok")
+
+
+def test_a_different_website_is_still_refused(ctx):
+    bad = "Our website is https://shop.example.test.evil.example/"
+    result = run_agent(
+        ScriptedAIService([text(bad), text(bad)]), default_registry, ctx, [], "what is your website?", system_prompt="test prompt",
+        store_facts="https://shop.example.test",
+    )
+    assert result.text == GROUNDING_FALLBACK_TEXT

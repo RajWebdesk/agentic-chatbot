@@ -11,7 +11,7 @@ def request_human_help(args: RequestHumanHelpArgs, context: ToolContext) -> dict
     if context.session_id is None:
         raise ToolNotFoundError("A support request cannot be made in this chat. Tell the customer to contact the store directly.")
     ticket = context.support.request_help(context.project_id, context.session_id, args.reason)
-    return {
+    result = {
         "request_recorded": True,
         "request_id": str(ticket.request_id),
         "already_open": ticket.already_open,
@@ -21,3 +21,7 @@ def request_human_help(args: RequestHumanHelpArgs, context: ToolContext) -> dict
             "the customer needs something urgently, suggest they contact the store directly as well."
         ),
     }
+    if context.support_email:
+        result["support_email"] = context.support_email
+        result["note"] += " Also give them the support_email above, so they can write to the store themselves."
+    return result

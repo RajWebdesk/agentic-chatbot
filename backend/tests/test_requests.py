@@ -4,6 +4,7 @@ switches for the order and cart tools."""
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -274,3 +275,12 @@ def test_the_switches_decide_which_tools_the_chat_offers(api, db, monkeypatch):
     assert ORDER_TOOL_NAMES <= chat()
     monkeypatch.setattr(chat_router, "project_allows_order_lookup", lambda db, project_id: False)  # token removed: still off
     assert not ORDER_TOOL_NAMES & chat()
+
+
+def test_the_saved_support_email_is_handed_over_with_the_request(api, db):
+    shop = Shop(api, db)
+    assert "support_email" not in shop.help("first question").data
+    shop.context = replace(shop.context, support_email="help@request-shop.example.test")
+    result = shop.help("second question")
+    assert result.data["support_email"] == "help@request-shop.example.test"
+    assert "support_email above" in result.data["note"]

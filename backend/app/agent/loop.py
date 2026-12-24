@@ -205,10 +205,12 @@ def run_agent(
     user_message: str,
     *,
     system_prompt: str,
+    store_facts: str = "",
 ) -> AgentResult:
     """Answer one customer message, using tools when the AI asks for them.
 
-    `history` holds earlier user and assistant messages (text only). May raise a subclass of
+    `history` holds earlier user and assistant messages (text only). `store_facts` is what the owner saved for customers
+    (website, greeting, notes): the answer may repeat prices and links from it. May raise a subclass of
     AIServiceError if the AI fails; nothing is saved by this function either way.
     """
     start: AgentState = {
@@ -238,7 +240,7 @@ def run_agent(
     input_tokens, output_tokens = final["input_tokens"], final["output_tokens"]
     guard, guard_issues = "off", ()
     if settings.response_checks != "off" and final["text"]:
-        checked = _check_answer(ai, final, history, user_message, settings.response_checks)
+        checked = _check_answer(ai, final, history, user_message, settings.response_checks, store_facts)
         text, guard, guard_issues = checked.text, checked.status, checked.issues
         model_calls += checked.model_calls
         input_tokens += checked.input_tokens
@@ -270,7 +272,7 @@ class _Checked:
 
 
 def _check_answer(
-    ai: AIService, final: AgentState, history: Sequence[ChatMessage], user_message: str, mode: str
+    ai: AIService, final: AgentState, history: Sequence[ChatMessage], user_message: str, mode: str, store_facts: str = ""
 ) -> _Checked:
     """Check the final answer against what it was allowed to know (app/agent/grounding.py).
 
@@ -286,7 +288,8 @@ def _check_answer(
 
     def violations_in(candidate: str) -> list[str]:
         found = check_grounding(
-            candidate, tool_results=tool_text, earlier_answers=earlier_answers, customer_messages=customer_messages
+            candidate, tool_results=tool_text, earlier_answers=earlier_answers, customer_messages=customer_messages,
+            store_facts=store_facts,
         )
         return [violation.detail for violation in found]
 

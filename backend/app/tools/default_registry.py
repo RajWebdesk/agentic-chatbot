@@ -81,9 +81,9 @@ def build_default_registry() -> ToolRegistry:
         Tool(
             name="search_knowledge",
             description=(
-                "Search the store's own policies and information (returns, refunds, "
-                "shipping, warranty, payments, contact). Use it for any question about the "
-                "store's rules, never for questions about products. Answer ONLY from the snippets returned and say which "
+                "Search the store's own documents: policies (returns, refunds, shipping, warranty, payments, contact) and "
+                "anything else the business uploaded. Use it for any question about the store or business, "
+                "never for questions about products. Answer ONLY from the snippets returned and say which "
                 "document they came from; if nothing is found, say you do not have that "
                 "information."
             ),
@@ -97,8 +97,8 @@ def build_default_registry() -> ToolRegistry:
             description=(
                 "Ask the store's team to follow up with the customer. Use it when the customer asks for a person, when you "
                 "cannot help (a complaint, a problem you have no tool for, a refusal you cannot resolve), or when the customer "
-                "is upset. Ask for nothing sensitive. Afterwards say only that the team has been asked to follow up: promise "
-                "no time, no outcome and no channel."
+                "is upset. Ask for nothing sensitive. Afterwards say that the team has been asked to follow up, and give the "
+                "support email if there is one: promise no time and no outcome."
             ),
             args_model=RequestHumanHelpArgs,
             handler=support_tools.request_human_help,

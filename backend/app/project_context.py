@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Project, ProjectSettings, StoreConnection
+from app.models import Project, ProjectOrigin, ProjectSettings, StoreConnection, VisitorSession
 from app.sessions import SESSION_ENDED, ResolvedSession
 
 
@@ -36,6 +36,19 @@ class ProjectContext:
     # The merchant's opt-in switches (Phase 9): whether the order and cart tools may be offered to the AI at all.
     enable_order_tools: bool = False
     enable_cart_tools: bool = False
+    # The allowed website this visitor is chatting on, so the assistant can give its address (D-098).
+    website: str | None = None
+
+
+def _website(db: Session, resolved: ResolvedSession) -> str | None:
+    """The session's website if it is still allowed, else the first allowed public one. Always an address the owner saved."""
+    allowed = db.scalars(
+        select(ProjectOrigin.origin).where(ProjectOrigin.project_id == resolved.project_id).order_by(ProjectOrigin.id)
+    ).all()
+    session = db.get(VisitorSession, resolved.session_id)
+    if session is not None and session.origin in allowed:
+        return session.origin
+    return next((origin for origin in allowed if origin.startswith("https://")), None)
 
 
 def load_project_context(db: Session, resolved: ResolvedSession) -> ProjectContext:
@@ -69,5 +82,6 @@ def load_project_context(db: Session, resolved: ResolvedSession) -> ProjectConte
         platform=platform,
         enable_order_tools=bool(saved("enable_order_tools")),
         enable_cart_tools=bool(saved("enable_cart_tools")),
+        website=_website(db, resolved),
     )
 
