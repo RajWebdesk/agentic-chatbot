@@ -147,15 +147,13 @@ class Settings(BaseSettings):
     limit_support_requests_per_session_hour: int = Field(default=3, ge=0)
     limit_order_failures_per_project_hour: int = Field(default=100, ge=0)
 
-    # Dashboard login with Supabase Auth (decision D-096). SUPABASE_URL is the project address (https://<ref>.supabase.co).
-    # The backend only VERIFIES the access tokens, with Supabase's public keys; leave the address empty and every dashboard
-    # request that sends a token is answered 503 (fail closed). The publishable key is public (the browser has it too) and is
-    # used to confirm an invited person's email address.
-    supabase_url: str | None = None
-    supabase_publishable_key: str | None = None
-    # The SECRET key (server only): needed just for KNOWLEDGE_STORAGE=supabase. Never put it in the frontend.
-    supabase_secret_key: SecretStr | None = None
-    # Sign-in providers that prove an email address is the person's own; only these can accept an invitation by email.
+    # Dashboard login with Neon Auth (decision D-097). NEON_AUTH_URL is the "Auth URL" from the Neon console
+    # (https://<endpoint>.neonauth.<region>.aws.neon.tech/<database>/auth). The backend only VERIFIES the access tokens, with the
+    # project's public keys, so it needs no secret; leave it empty and every dashboard request that sends a token is answered
+    # 503 (fail closed).
+    neon_auth_url: str | None = None
+    # Sign-in providers that prove an email address is the person's own; only an account that uses nothing else can accept
+    # an invitation by email.
     auth_trusted_email_providers: list[str] = ["google"]
 
     # Chat limits. They cap cost and abuse: a long message or a huge history means a
@@ -203,11 +201,15 @@ class Settings(BaseSettings):
     # and 2 of 10 off-topic ones leaked (D-057). Re-measure with real documents and when the
     # embedding model changes (scores are NOT comparable between models).
     knowledge_min_similarity: float = 0.60
-    # Where original uploaded files are kept: "local" is the folder below (Git-ignored: `uploads/`); "supabase" is a PRIVATE
-    # bucket in Supabase Storage, for hosts whose own disk does not survive a restart (needs SUPABASE_URL and
-    # SUPABASE_SECRET_KEY). Both sit behind the same small interface (app/knowledge/storage.py).
-    knowledge_storage: Literal["local", "supabase"] = "local"
+    # Where original uploaded files are kept: "local" is the folder below (Git-ignored: `uploads/`); "s3" is a PRIVATE bucket in
+    # any S3-compatible store (Neon Object Storage now; Amazon S3 or another later), for hosts whose own disk does not survive
+    # a restart. Both sit behind the same small interface (app/knowledge/storage.py).
+    knowledge_storage: Literal["local", "s3"] = "local"
     knowledge_storage_bucket: str = "knowledge"
+    s3_endpoint_url: str | None = None
+    s3_region: str | None = None
+    s3_access_key_id: SecretStr | None = None
+    s3_secret_access_key: SecretStr | None = None
     knowledge_storage_dir: Path = BACKEND_DIR / "uploads" / "knowledge"
     # Say so when that folder is on storage that survives a restart or a new deployment (a mounted volume). A container's own disk
     # does not, and a lost original file is lost for good. Outside development the start-up gate refuses to run unless this is true.
@@ -243,9 +245,11 @@ class Settings(BaseSettings):
         "token_encryption_key",
         "session_signing_key",
         "client_ip_header",
-        "supabase_url",
-        "supabase_publishable_key",
-        "supabase_secret_key",
+        "neon_auth_url",
+        "s3_endpoint_url",
+        "s3_region",
+        "s3_access_key_id",
+        "s3_secret_access_key",
         "knowledge_embedding_model",
         "database_set_role",
         "ai_temperature",

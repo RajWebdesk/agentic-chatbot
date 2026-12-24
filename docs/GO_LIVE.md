@@ -1,15 +1,13 @@
 # Going live on free services
 
-A step-by-step guide for the owner. Everything here is real (no demo mode). Moving to paid services later changes settings,
-not code: see the last section.
+A step-by-step guide for the owner. Everything here is real (no demo mode). Do the steps in order.
 
 | Part | Service (free plan) |
 |---|---|
-| Database | Neon |
-| Sign-in and uploaded documents | Supabase |
+| Database, sign-in, uploaded documents | Neon |
 | Backend | Render |
 | Dashboard and chat widget | Netlify |
-| Keeping things awake | cron-job.org |
+| Keeping the backend awake | cron-job.org |
 | AI | your free Gemini key |
 
 **Type passwords and keys only into these services' own pages, or into the hidden prompts below.** Never into a chat, a file in
@@ -19,68 +17,78 @@ this repository or a screenshot. Keep them in a password manager.
 
 - **Gemini free key:** Google may use what shoppers type, and people there may read it. Its terms allow only the paid service
   for users in the EEA, Switzerland and the UK. It also has small request limits, so a busy day gets "busy, try again".
-- **Render free** says it is not meant for production. It sleeps after 15 minutes without traffic (the ping in step 8 prevents
-  that) and gives 750 hours a month per workspace, shared by all free services in it.
-- **Neon free** has a monthly compute allowance. That is why nothing pings the database: if it were kept awake, the allowance
-  would run out before the month ends.
-- **Supabase free** can pause a project after a week with little database activity (step 8 helps, without a guarantee).
+- **Render free** says it is not meant for production. It sleeps after 15 minutes without traffic (step 10 prevents that) and
+  gives 750 hours a month per workspace, shared by all free services in it.
+- **Neon free** has a monthly compute allowance and a monthly data-transfer allowance. Nothing pings the database: if it were
+  kept awake, the compute allowance would run out before the month ends.
 - **Netlify free** has a monthly credit allowance; each deployment uses some of it.
 - **Backups:** free plans keep very little history. Do not treat them as your backup.
 
 ## 0. Before you start
 
-The code must be on GitHub (commit and push): Render and Netlify build from there. Create the accounts below yourself.
+The code must be on GitHub (commit and push): Render and Netlify build from there. Create the accounts yourself. Choose your
+Netlify site name now; this guide writes `https://your-site.netlify.app`.
 
-## 1. Database (Neon)
+## 1. Neon project
 
-1. Create a project. PostgreSQL **16**. Note the region; choose the Render region close to it later.
-2. Press **Connect**, switch **Connection pooling off**, and copy the connection string (it starts with `postgresql://`).
-3. On your computer, in the project folder:
+1. Sign up at neon.com and create a **new project**.
+2. Name: `agentic-chatbot`. Region: **AWS US East 2 (Ohio)**. File storage is not offered in every region (not in Oregon).
+3. Postgres version **16** (under "Postgres database", if the form offers it).
+4. Services: tick **Better Auth**, and **Object storage** if it is listed.
+
+A project already made in another region cannot be moved: create a new one. Delete the old one only if nothing is in it.
+
+## 2. Database
+
+1. Press **Connect**, switch **Connection pooling off**, and copy the connection string. It starts with `postgresql://`, has the
+   real password (not `****`) and has no `-pooler` in it. Save it as "Neon owner string".
+2. In your password manager generate a second password, 24 letters and numbers: "Neon chatbot_app password".
+3. On your computer:
 
    ```powershell
-   cd backend
+   cd "C:\Users\rajar\Documents\WebDesk\Agentic Chatbot\backend"
    ```
 
    ```powershell
    uv run python -m scripts.setup_live_database
    ```
 
-   Paste the connection string (it stays hidden), type `yes`, then choose a new password of at least 16 characters for the
-   application role `chatbot_app`. Save that password: Render asks for it.
-
-## 2. Sign-in and file storage (Supabase)
-
-1. Create a project.
-2. **Settings > API Keys:** note the **publishable** key and the **secret** key. **Settings > Data API** (or the Connect button):
-   note the **Project URL** (`https://xxxx.supabase.co`).
-3. **Settings > JWT signing keys:** the current key must be an asymmetric one (ES256 or RS256). If it says it is the legacy
-   shared secret (HS256), migrate and rotate it there, or nobody will be able to sign in.
-4. **Storage > New bucket:** name `knowledge`, **Public bucket off**.
-5. **SQL editor**, run once. It gives the ping in step 8 something harmless to read:
+   Paste the owner string (right-click; nothing shows) and press Enter, type `yes`, then enter the second password twice.
+   Warnings saying `could not parse statement` are harmless. It must end with `Done`. If it prints a note about Neon Auth's
+   accounts, switch Auth on (step 4) and run it again, pressing Enter at the password question.
+4. Check in Neon's **SQL Editor**. Expected: `0020`, then `true`.
 
    ```sql
-   create table public.keepalive (id int primary key);
-   insert into public.keepalive values (1);
-   alter table public.keepalive enable row level security;
-   create policy "read the keepalive row" on public.keepalive for select to anon using (true);
-   grant select on public.keepalive to anon;
+   select version_num from alembic_version;
+   select has_column_privilege('chatbot_app', 'neon_auth.account', 'providerId', 'SELECT');
    ```
 
-## 3. "Continue with Google"
+## 3. File storage
 
-1. In Google Cloud Console create a project, set up the **OAuth consent screen** (External; only the basic email and profile
-   scopes) and **publish** it, so people other than test users can sign in.
-2. Create an **OAuth client ID** of type **Web application**. Authorised redirect URI:
-   `https://xxxx.supabase.co/auth/v1/callback` (your Project URL plus `/auth/v1/callback`).
-3. In Supabase, **Authentication > Sign In / Providers > Google:** switch it on and paste the client ID and client secret.
-4. On the same page switch the **Email** provider off (this release signs in with Google only).
-5. **Authentication > URL Configuration:** Site URL = your dashboard address (step 6), and add the redirect URL
-   `https://your-site.netlify.app/auth/callback`.
+1. Open **Object storage** > **Create bucket**. Name `knowledge`, visibility **Private** (it cannot be changed later).
+2. **Settings > Credentials > Create credential**, name `backend`, tick **storage:read** and **storage:write**. The secret is
+   shown **once**: save the access key id (starts `nak_live_`) and the secret (starts `nsk_live_`).
+3. **Connect > Storage** tab > **Parameters only**: note `AWS_ENDPOINT_URL_S3` (an `https://` address) and `AWS_REGION`.
 
-## 4. Two secrets of your own
+## 4. Sign-in (Neon Auth)
 
-In the `backend` folder. Each command puts the value on your clipboard without showing it; paste it into your password manager
-and, in step 5, into Render.
+1. Open your project's **Settings > Better Auth** (some screens call it **Auth**). Switch it on if it is not.
+2. Under **Configuration**, copy the **Auth URL**. It ends in `/auth`.
+3. In Google Cloud Console create a project, then set up **Google Auth Platform** (audience External; only the basic email
+   and profile scopes). Under **Audience > Test users**, add the Google address of everyone who will use the dashboard (you and
+   colleagues; shoppers never sign in). Only they can sign in, up to 100 people. **Publishing** the app, needed only to let
+   anyone else sign in, asks for an app name, support email, home page and privacy policy page under **Branding**.
+4. Create an **OAuth client ID** of type **Web application**. Authorised redirect URI: your Auth URL plus `/callback/google`,
+   for example `https://ep-xxxx.neonauth.c-2.us-east-2.aws.neon.tech/neondb/auth/callback/google`.
+5. Back in Neon, **OAuth providers:** Google may already be there with Neon's shared test keys. Remove it, then **add Google**
+   with your client ID and secret.
+6. **Switch off sign-up with email** (and sign-in with email, if there is a separate switch). This matters: otherwise someone can
+   register another person's address with a password.
+7. **Configuration > Domains:** add `https://your-site.netlify.app` (no `/` at the end).
+
+## 5. Three secrets of your own
+
+In the `backend` folder. Each command puts the value on your clipboard without showing it; paste it into your password manager.
 
 `TOKEN_ENCRYPTION_KEY` (losing it makes every saved store connection unreadable):
 
@@ -94,37 +102,46 @@ uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_
 uv run python -c "import secrets; print(secrets.token_urlsafe(48))" | Set-Clipboard
 ```
 
-## 5. Backend (Render)
+`NEON_AUTH_COOKIE_SECRET` (run the same command again for a different value):
 
-1. **New > Blueprint**, choose this repository. Render reads `render.yaml`.
+```powershell
+uv run python -c "import secrets; print(secrets.token_urlsafe(48))" | Set-Clipboard
+```
+
+## 6. Backend (Render)
+
+1. **New > Blueprint**, choose this repository. Render reads `render.yaml` (region Ohio).
 2. Fill in the values it asks for:
 
 | Setting | Value |
 |---|---|
-| `POSTGRES_HOST`, `POSTGRES_DB` | from the Neon connection string (the part after `@`, and the part after the last `/`) |
-| `POSTGRES_PASSWORD` | the `chatbot_app` password from step 1 |
-| `TOKEN_ENCRYPTION_KEY`, `SESSION_SIGNING_KEY` | from step 4 |
-| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` | from step 2 |
-| `CORS_ORIGINS` | your dashboard address as a list: `["https://your-site.netlify.app"]` (you can correct it after step 6) |
+| `POSTGRES_HOST` | from the Neon owner string: the part between `@` and the next `/` |
+| `POSTGRES_DB` | `neondb` |
+| `POSTGRES_PASSWORD` | the **chatbot_app** password, not the owner's |
+| `TOKEN_ENCRYPTION_KEY`, `SESSION_SIGNING_KEY` | from step 5 |
+| `NEON_AUTH_URL` | the Auth URL from step 4 |
+| `S3_ENDPOINT_URL` | `AWS_ENDPOINT_URL_S3` from step 3 |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the credential from step 3 |
+| `CORS_ORIGINS` | your dashboard address as a list: `["https://your-site.netlify.app"]` |
 | `GEMINI_API_KEY` | your Gemini key |
 
 3. When it is deployed, open `https://your-backend.onrender.com/health` and then `/health/db`. Both must say `ok`. If the
    service stops at once, its log names the setting that is wrong.
 
-## 6. Dashboard (Netlify)
+## 7. Dashboard (Netlify)
 
-1. **Add new site > Import an existing project**, choose this repository. Netlify reads `netlify.toml`.
-2. Before the first deployment add these environment variables (all public):
+1. **Add new site > Import an existing project**, choose this repository. Netlify reads `netlify.toml`. Set the site name.
+2. Before the first deployment add these environment variables:
 
 | Variable | Value |
 |---|---|
 | `NEXT_PUBLIC_API_URL` | your Render address, with no `/` at the end |
-| `NEXT_PUBLIC_SUPABASE_URL` | the Supabase Project URL |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | the publishable key (**never** the secret key) |
+| `NEON_AUTH_BASE_URL` | the Auth URL from step 4 |
+| `NEON_AUTH_COOKIE_SECRET` | the third secret from step 5 (mark it as secret) |
 
-3. Deploy. If the address differs from what you entered in step 3.5 or in `CORS_ORIGINS`, correct both.
+3. Deploy. If the address differs from the one you used in step 4.7 or in `CORS_ORIGINS`, correct both.
 
-## 7. First sign-in and your store
+## 8. First sign-in and your store
 
 The live database starts empty.
 
@@ -133,31 +150,37 @@ The live database starts empty.
 3. Copy the chat snippet from the dashboard into your Shopify theme, replacing the old tunnel one.
 4. To invite a colleague, invite the email address of their Google account; they join when they sign in.
 
-## 8. Keep it awake (cron-job.org)
+## 9. Check the live site
 
-| Job | Address | How often |
-|---|---|---|
-| Backend | `https://your-backend.onrender.com/health` (**not** `/health/db`) | every 10 minutes |
-| Supabase | `https://xxxx.supabase.co/rest/v1/keepalive?select=id` with the request header `apikey: <publishable key>` | every 8 hours |
+- `/health` and `/health/db` say `ok`; `/docs` says not found.
+- Sign in, create a project, upload a document, delete it.
+- On your shop: open the chat, ask about a product and about something in your documents, add to cart.
+- The per-visitor limit: more than 15 new chat sessions within an hour from one network must be refused.
+- Email sign-up must be refused. Put your Auth URL and Netlify address in and run. The right answer is an **error saying that
+  sign-up is not enabled** (an error about something else proves nothing). If it succeeds, go back to step 4.6 and delete the
+  `check` user in Neon.
 
-## 9. Daily clean-up of old visitor data
+  ```powershell
+  Invoke-WebRequest -UseBasicParsing -Method Post -Uri "YOUR-AUTH-URL/sign-up/email" -ContentType "application/json" `
+    -Headers @{ Origin = "https://your-site.netlify.app" } `
+    -Body '{"email":"check@example.com","password":"a-long-test-password-123","name":"check"}'
+  ```
+
+## 10. Keep the backend awake (cron-job.org)
+
+One job: `https://your-backend.onrender.com/health` (**not** `/health/db`), every 10 minutes.
+
+## 11. Daily clean-up of old visitor data
 
 In GitHub: **Settings > Secrets and variables > Actions**. Add the secrets `LIVE_DB_HOST`, `LIVE_DB_NAME`, `LIVE_DB_OWNER`,
 `LIVE_DB_OWNER_PASSWORD` (the **owner** from the Neon string, not `chatbot_app`) and the **variable** `LIVE_CLEANUP` = `on`.
 Run it once by hand: **Actions > live clean-up > Run workflow**. GitHub stops scheduled jobs in a repository with no activity
 for 60 days; switch it back on there if it does.
 
-## 10. Check the live site
-
-- `/health` and `/health/db` say `ok`; `/docs` says not found.
-- Sign in, create a project, upload a document, delete it.
-- On your shop: open the chat, ask about a product and about something in your documents, add to cart.
-- The per-visitor limit: more than 15 new chat sessions within an hour from one network must be refused.
-
 ## Updating later
 
 Push to `main`: Render deploys once the GitHub checks pass, Netlify builds by itself. If a release adds a database migration,
-run step 1.3 again (press Enter at the password question) **before** pushing.
+run step 2.3 again (press Enter at the password question) **before** pushing.
 
 ## Moving to paid services
 
@@ -166,13 +189,14 @@ run step 1.3 again (press Enter at the password question) **before** pushing.
 | Paid Gemini key | `GEMINI_API_KEY`, `GEMINI_KEY_IS_PAID=true`, remove `ALLOW_FREE_AI_KEY_FOR_CUSTOMERS` |
 | GPT | `DEPLOYMENT.md`, "Changing to a paid GPT model" (documents must be uploaded again) |
 | Render paid | change the plan; the keep-awake job is no longer needed |
-| Neon paid, or another PostgreSQL with pgvector | change the `POSTGRES_*` settings (copy the data first) |
-| Supabase paid | nothing to change |
-| Facebook or other sign-in | switch it on in Supabase, then set `NEXT_PUBLIC_SIGN_IN_PROVIDERS` |
-| Your own domain | point it at Netlify and Render; update `CORS_ORIGINS`, `NEXT_PUBLIC_API_URL`, Supabase URL Configuration and the shop snippet |
+| Neon paid | change the plan in Neon; nothing else |
+| Another PostgreSQL with pgvector | change the `POSTGRES_*` settings (copy the data first). Sign-in stays on Neon, but invitations then need its account table elsewhere: ask a developer |
+| Amazon S3 or another file store | change the `S3_*` settings and copy the files |
+| GitHub or other sign-in | switch it on in Neon Auth, then set `NEXT_PUBLIC_SIGN_IN_PROVIDERS` |
+| Your own domain | point it at Netlify and Render; update `CORS_ORIGINS`, `NEXT_PUBLIC_API_URL`, Neon's trusted domains and the shop snippet |
 
 ## Trying Google sign-in on your own computer
 
-Put `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `backend/.env`, and the two `NEXT_PUBLIC_SUPABASE_*` values in
-`frontend/.env.local`; add `http://localhost:3000/auth/callback` to the Supabase redirect URLs; restart both. Projects made
-earlier with the old sign-in belong to that old account, so they do not appear for the new one.
+Put `NEON_AUTH_URL` in `backend/.env`, and `NEON_AUTH_BASE_URL` and `NEON_AUTH_COOKIE_SECRET` in `frontend/.env.local`, then
+restart both. Projects made earlier with the old sign-in belong to that old account, so they do not appear for the new one.
+Invitations cannot be accepted this way (the local database has no Neon accounts table).

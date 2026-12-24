@@ -5,7 +5,7 @@ services:
     name: chatbot-backend
     runtime: docker
     plan: free
-    region: oregon  # pick the region closest to your Neon database
+    region: ohio  # the same region as the Neon project (file storage is not offered everywhere)
     rootDir: backend
     dockerfilePath: ./Dockerfile  # its last stage is the production image
     dockerContext: .
@@ -29,11 +29,16 @@ services:
       - { key: TOKEN_ENCRYPTION_KEY, sync: false }
       - { key: SESSION_SIGNING_KEY, sync: false }
 
-      # sign-in and file storage (Supabase)
-      - { key: SUPABASE_URL, sync: false }
-      - { key: SUPABASE_PUBLISHABLE_KEY, sync: false }
-      - { key: SUPABASE_SECRET_KEY, sync: false }
-      - { key: KNOWLEDGE_STORAGE, value: supabase }
+      # sign-in (Neon Auth)
+      - { key: NEON_AUTH_URL, sync: false }
+
+      # uploaded documents: a private bucket in Neon Object Storage (any S3-compatible store works)
+      - { key: KNOWLEDGE_STORAGE, value: s3 }
+      - { key: KNOWLEDGE_STORAGE_BUCKET, value: knowledge }
+      - { key: S3_ENDPOINT_URL, sync: false }
+      - { key: S3_REGION, value: us-east-2 }
+      - { key: S3_ACCESS_KEY_ID, sync: false }
+      - { key: S3_SECRET_ACCESS_KEY, sync: false }
 
       # the dashboard's address, as a JSON list: ["https://your-site.netlify.app"]
       - { key: CORS_ORIGINS, sync: false }

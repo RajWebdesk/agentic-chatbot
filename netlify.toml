@@ -1,5 +1,5 @@
-# The dashboard and widget.js on Netlify (docs/GO_LIVE.md). The NEXT_PUBLIC_ values are set in Netlify's dashboard; they are
-# public (built into the browser code), but they differ per site so they are not written here.
+# The dashboard and widget.js on Netlify (docs/GO_LIVE.md). The environment variables are set in Netlify's dashboard
+# (NEXT_PUBLIC_API_URL, NEON_AUTH_BASE_URL and the secret NEON_AUTH_COOKIE_SECRET), never written here.
 [build]
   base = "frontend"
   command = "npm run build"

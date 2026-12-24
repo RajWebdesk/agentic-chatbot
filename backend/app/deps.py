@@ -45,12 +45,12 @@ def get_project_context(
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
 
 
-def _join_invited_projects(db: Session, user: User, claims: Claims, token: str) -> None:
-    """Accept open invitations for this person's email, once a trusted provider confirms that the address is theirs."""
-    if not user.email or not claims.has_trusted_provider:
+def _join_invited_projects(db: Session, user: User, claims: Claims) -> None:
+    """Accept open invitations for this person's email, once it is confirmed that the address is theirs."""
+    if not user.email or not claims.email_verified:
         return
     rls.use(db, user_email=user.email)  # the database shows this request the invitations addressed to that email
-    confirmed = has_open_invite(db, user.email) and email_is_confirmed(token, claims)
+    confirmed = has_open_invite(db, user.email) and email_is_confirmed(db, claims)
     if not confirmed:
         rls.use(db, user_email=None)
     elif accept_invites(db, user, email_verified=True):
@@ -65,9 +65,9 @@ def get_current_user_id(
 ) -> uuid.UUID:
     """Who is calling a management (dashboard) endpoint (Phase 7, D-082).
 
-    Normal path: `Authorization: Bearer <Supabase access token>`, verified by `app/auth.py`; the answer is OUR user id.
+    Normal path: `Authorization: Bearer <Neon Auth access token>`, verified by `app/auth.py`; the answer is OUR user id.
     Tests only: the `X-Dev-User-Id` header (a UUID) names the caller without any login, so the role checks can be
-    tested without Supabase. That header is NOT security: it is ignored (401) unless ENVIRONMENT is "development", the
+    tested without Neon Auth. That header is NOT security: it is ignored (401) unless ENVIRONMENT is "development", the
     ALLOW_DEV_USER_HEADER setting is on AND the request came straight from this computer (never through a tunnel).
     A request that carries a bearer token never falls back to the development header.
     """
@@ -79,7 +79,7 @@ def get_current_user_id(
             claims = verify_token(token.strip())
             user = user_for_claims(db, claims)
             rls.use(db, user_id=user.id)
-            _join_invited_projects(db, user, claims, token.strip())
+            _join_invited_projects(db, user, claims)
             return user.id
         except AuthError as exc:
             raise HTTPException(status_code=exc.status, detail=exc.message) from exc

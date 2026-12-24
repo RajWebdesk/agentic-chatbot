@@ -1,7 +1,7 @@
 # Handoff - Central AI Commerce Assistant Platform
 
 Snapshot taken **2026-12-24**. Rewritten from scratch; the older history is in Git (`274d80d` holds the previous handoff),
-`CHANGELOG.md` and `DECISIONS.md` (up to **D-096**). Nothing in this file is a secret.
+`CHANGELOG.md` and `DECISIONS.md` (up to **D-097**). Nothing in this file is a secret.
 
 Read this first, then `SECURITY_TEST_REPORT.md` section 4 (what was fixed and what is still open).
 
@@ -15,12 +15,15 @@ development store), BigCommerce and Magento (tested against fakes only).
 ## 2. Where things stand
 
 - Plan Phases 1 to 9 are built. Alembic head is **0020**, applied to the development database. **Nothing is hosted yet.**
-- **Now:** going live on free services (D-096): Neon, Supabase (Google sign-in and file bucket), Render, Netlify, cron-job.org,
-  free Gemini key. The code and hosting files are built and rehearsed locally; the owner's accounts are not created yet.
+- **Now:** going live on free services (D-096, D-097): Neon (database, sign-in, file storage; US East Ohio), Render, Netlify,
+  cron-job.org, free Gemini key. The code and hosting files are built and tested locally; the owner is creating the accounts.
   Follow `GO_LIVE.md`.
-- Not yet proven against the real services: Google sign-in, Supabase Storage, Neon, Render, Netlify (including the Next.js
-  proxy there) and the `cf-connecting-ip` header. Check them with `GO_LIVE.md` step 10.
-- Git: up to D-095 is committed and pushed (`00124db`). D-096 is uncommitted until the owner approves.
+- Last full run (2026-12-24, after D-097): `scripts/check_all.py` 10 of 10 passed (2289 tests passed, 14 skipped).
+- Not yet proven against the real services: Google sign-in through Neon Auth, the invitation check against the real
+  `neon_auth.account` table and the grant for it, Neon Object Storage, Render, Netlify (including the Next.js proxy there) and
+  the `cf-connecting-ip` header. Check them with `GO_LIVE.md` steps 2.4 and 9.
+- Git: the Supabase version (`8d34bcd`) is committed and pushed. The switch to Neon (D-097) is uncommitted until the owner
+  approves.
 
 ## 3. What changed recently
 

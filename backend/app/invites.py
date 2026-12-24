@@ -5,8 +5,8 @@ invite, they become a member and the invite is deleted (single use). Invites exp
 cancelled. The rules about who may invite whom are the member rules (`app/members.py`): only an owner may invite an owner.
 Functions change the session they are given and do not commit: the caller does.
 
-Email is never a way in by itself: acceptance needs the account's email AND a trusted sign-in provider confirming that the
-person owns it (`app/auth.py`, `email_is_confirmed`), so typing someone else's address into a sign-up form gives nothing.
+Email is never a way in by itself: acceptance needs the account's verified email AND a sign-in only through a trusted
+provider (`app/auth.py`, `email_is_confirmed`), so typing someone else's address into a sign-up form gives nothing.
 """
 
 import uuid

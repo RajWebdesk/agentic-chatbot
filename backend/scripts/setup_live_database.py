@@ -67,6 +67,23 @@ def check_application_login(values: dict[str, str], password: str) -> None:
         raise RuntimeError(f"{ROLE} is a superuser or bypasses row policies: it must not be used by the application.")
 
 
+def grant_sign_in_methods(values: dict[str, str]) -> bool:
+    """Let the application see HOW an account signs in (two columns of Neon Auth's table, never passwords or tokens).
+    Needed only to accept invitations. False when Neon Auth is not switched on or the grant is refused."""
+    try:
+        with _connect(values, values["POSTGRES_USER"], values["POSTGRES_PASSWORD"]) as connection:
+            connection.execute(sql.SQL("GRANT USAGE ON SCHEMA neon_auth TO {}").format(sql.Identifier(ROLE)))
+            connection.execute(
+                sql.SQL('GRANT SELECT ("userId", "providerId") ON neon_auth.account TO {}').format(sql.Identifier(ROLE))
+            )
+            allowed = connection.execute(
+                "SELECT has_column_privilege(%s, 'neon_auth.account', 'providerId', 'SELECT')", (ROLE,)
+            ).fetchone()
+        return bool(allowed and allowed[0])
+    except psycopg.Error:
+        return False
+
+
 def migrate(values: dict[str, str]) -> None:
     env = {**os.environ, **values, "DATABASE_SET_ROLE": ""}  # these beat anything in a .env file
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=BACKEND, env=env, check=True)
@@ -97,6 +114,9 @@ def main() -> int:
         return 1
     try:
         migrate(values)
+        if not grant_sign_in_methods(values):
+            print("Note: could not read Neon Auth's accounts (is Auth switched on for this project?). Everything works except "
+                  "accepting invitations; switch Auth on and run this script again.")
         password = _new_password()
         if password:
             set_application_password(values, password)

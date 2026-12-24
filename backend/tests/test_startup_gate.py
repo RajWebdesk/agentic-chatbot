@@ -19,7 +19,7 @@ SECRET_VALUES = ("sk-live-very-secret-api-key-value", "a-very-long-session-signi
 def good(**changes) -> Settings:
     fields = dict(
         environment="production", postgres_password=SECRET_VALUES[2], token_encryption_key=Fernet.generate_key().decode(),
-        session_signing_key=SECRET_VALUES[1], supabase_url="https://abc.supabase.co", supabase_publishable_key="sb_publishable_test", cors_origins=["https://app.example.com"],
+        session_signing_key=SECRET_VALUES[1], neon_auth_url="https://ep-test.neonauth.example.test/neondb/auth", cors_origins=["https://app.example.com"],
         ai_provider="gemini", gemini_api_key=SECRET_VALUES[0], gemini_model="gemini-test", gemini_key_is_paid=True,
         response_checks="enforce", log_format="json",
         limit_messages_per_session_minute=6, limit_messages_per_session_day=150, limit_messages_per_project_day=2000,
@@ -55,10 +55,10 @@ def test_anything_but_development_is_gated(name):
         ({"session_signing_key": None}, "SESSION_SIGNING_KEY"),
         ({"session_signing_key": "short"}, "SESSION_SIGNING_KEY"),
         ({"postgres_password": "chatbot"}, "POSTGRES_PASSWORD"),
-        ({"supabase_url": None}, "SUPABASE_URL"),
-        ({"supabase_url": "http://abc.supabase.co"}, "SUPABASE_URL"),
-        ({"supabase_publishable_key": None}, "SUPABASE_PUBLISHABLE_KEY"),
-        ({"knowledge_storage": "supabase"}, "SUPABASE_SECRET_KEY"),
+        ({"neon_auth_url": None}, "NEON_AUTH_URL"),
+        ({"neon_auth_url": "http://ep.example.test/neondb/auth"}, "NEON_AUTH_URL"),
+        ({"knowledge_storage": "s3"}, "S3_ENDPOINT_URL"),
+        ({"knowledge_storage": "s3", "s3_endpoint_url": "https://s.example.test"}, "S3_ACCESS_KEY_ID"),
         ({"cors_origins": ["http://localhost:3000"]}, "CORS_ORIGINS"),
         ({"cors_origins": ["https://localhost"]}, "CORS_ORIGINS"),
         ({"cors_origins": ["http://app.example.com"]}, "CORS_ORIGINS"),
@@ -151,15 +151,15 @@ def run_app_import(env: dict[str, str]) -> subprocess.CompletedProcess:
 
 
 def test_the_real_application_will_not_start_in_production_with_default_settings():
-    result = run_app_import({"ENVIRONMENT": "production", "TOKEN_ENCRYPTION_KEY": "", "SUPABASE_URL": ""})  # blank beats a value in a .env file
+    result = run_app_import({"ENVIRONMENT": "production", "TOKEN_ENCRYPTION_KEY": "", "NEON_AUTH_URL": ""})  # blank beats a value in a .env file
     assert result.returncode != 0 and "UnsafeConfigurationError" in result.stderr
-    assert "TOKEN_ENCRYPTION_KEY" in result.stderr and "SUPABASE_URL" in result.stderr and "x" * 20 not in result.stderr
+    assert "TOKEN_ENCRYPTION_KEY" in result.stderr and "NEON_AUTH_URL" in result.stderr and "x" * 20 not in result.stderr
 
 
 def test_the_real_application_starts_with_good_settings_and_hides_its_api_pages():
     env = {
         "ENVIRONMENT": "production", "POSTGRES_PASSWORD": SECRET_VALUES[2], "TOKEN_ENCRYPTION_KEY": Fernet.generate_key().decode(),
-        "SESSION_SIGNING_KEY": SECRET_VALUES[1], "SUPABASE_URL": "https://abc.supabase.co", "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test", "CORS_ORIGINS": '["https://app.example.com"]',
+        "SESSION_SIGNING_KEY": SECRET_VALUES[1], "NEON_AUTH_URL": "https://ep-test.neonauth.example.test/neondb/auth", "CORS_ORIGINS": '["https://app.example.com"]',
         "AI_PROVIDER": "gemini", "GEMINI_API_KEY": SECRET_VALUES[0], "GEMINI_MODEL": "gemini-test", "GEMINI_KEY_IS_PAID": "true",
         "LOG_FORMAT": "json", "KNOWLEDGE_STORAGE_IS_DURABLE": "true", "TRUSTED_PROXY_HOPS": "1",
     }
@@ -201,6 +201,9 @@ def test_the_free_key_may_go_live_only_by_saying_so_plainly(caplog):
     assert good(gemini_key_is_paid=False).gemini_key_may_be_used is False
 
 
-def test_supabase_storage_replaces_the_durable_folder():
-    settings = good(knowledge_storage="supabase", supabase_secret_key="sb_secret_test", knowledge_storage_is_durable=False)
+def test_an_s3_bucket_replaces_the_durable_folder():
+    settings = good(
+        knowledge_storage="s3", s3_endpoint_url="https://br-test.storage.example.test", s3_region="us-east-2",
+        s3_access_key_id="nak_live_test", s3_secret_access_key="nsk_live_test", knowledge_storage_is_durable=False,
+    )
     assert settings_problems(settings, environ={}) == []

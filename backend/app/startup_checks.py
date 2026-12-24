@@ -67,10 +67,8 @@ def settings_problems(settings: Settings, environ: Mapping[str, str] | None = No
         problems.append(f"POSTGRES_PASSWORD is shorter than {MIN_DATABASE_PASSWORD_CHARS} characters.")
 
     # --- login
-    if not settings.supabase_url or not settings.supabase_url.startswith("https://"):
-        problems.append("SUPABASE_URL is not set to an https address (the dashboard could not verify any sign-in).")
-    if not settings.supabase_publishable_key:
-        problems.append("SUPABASE_PUBLISHABLE_KEY is not set (nobody could accept an invitation).")
+    if not settings.neon_auth_url or not settings.neon_auth_url.startswith("https://"):
+        problems.append("NEON_AUTH_URL is not set to an https address (the dashboard could not verify any sign-in).")
 
     # --- who may call the API from a browser
     if not settings.cors_origins or any(_origin_problem(o) for o in settings.cors_origins):
@@ -112,11 +110,13 @@ def settings_problems(settings: Settings, environ: Mapping[str, str] | None = No
         problems.append("TRUSTED_PROXY_HOPS is 0: behind the hosting proxy every visitor would look like one address and share its limits (set the number of proxies, usually 1).")
 
     # --- uploaded files must live on durable storage
-    if settings.knowledge_storage == "supabase":
-        if not settings.supabase_secret_key:
-            problems.append("SUPABASE_SECRET_KEY is not set (uploaded documents could not be saved).")
+    if settings.knowledge_storage == "s3":
+        if not (settings.s3_endpoint_url and settings.s3_endpoint_url.startswith("https://")):
+            problems.append("S3_ENDPOINT_URL is not set to an https address (uploaded documents could not be saved).")
+        if not (settings.s3_access_key_id and settings.s3_secret_access_key and settings.s3_region):
+            problems.append("S3_REGION, S3_ACCESS_KEY_ID or S3_SECRET_ACCESS_KEY is not set (uploaded documents could not be saved).")
     elif not settings.knowledge_storage_is_durable:
-        problems.append("KNOWLEDGE_STORAGE_IS_DURABLE is not true: uploaded documents would be lost when the container is replaced (mount a volume and set it, or use KNOWLEDGE_STORAGE=supabase).")
+        problems.append("KNOWLEDGE_STORAGE_IS_DURABLE is not true: uploaded documents would be lost when the container is replaced (mount a volume and set it, or use KNOWLEDGE_STORAGE=s3).")
 
     # --- logs
     if settings.log_format != "json":

@@ -1,6 +1,6 @@
-"""Phase 7, step 1 (plan task 7.1; decisions D-082, D-096): dashboard login with Supabase Auth tokens.
+"""Phase 7, step 1 (plan task 7.1; decisions D-082, D-097): dashboard login with Neon Auth tokens.
 
-No network and no Supabase account: tests sign tokens with a throwaway key and stand in for Supabase's key server.
+No network and no Neon account: tests sign tokens with a throwaway key and stand in for Neon Auth's key server.
 Real PostgreSQL in a rolled-back transaction.
 """
 
@@ -8,12 +8,11 @@ import time
 import uuid
 from collections.abc import Iterator
 
-import httpx2
 import jwt
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 import app.auth as auth
@@ -23,11 +22,11 @@ from app.db import engine, get_db
 from app.main import app
 from app.models import User
 
-SUPABASE = "https://abc.supabase.co"
-ISSUER = f"{SUPABASE}/auth/v1"
+ORIGIN = "https://ep-test.neonauth.us-east-2.aws.neon.tech"
+AUTH_URL = f"{ORIGIN}/neondb/auth"
 SITE = "http://localhost:3000"
-KEY = ec.generate_private_key(ec.SECP256R1())
-OTHER_KEY = ec.generate_private_key(ec.SECP256R1())
+KEY = ed25519.Ed25519PrivateKey.generate()
+OTHER_KEY = ed25519.Ed25519PrivateKey.generate()
 
 
 @pytest.fixture
@@ -45,9 +44,9 @@ def db() -> Iterator[Session]:
 
 @pytest.fixture
 def client(db, monkeypatch) -> Iterator[TestClient]:
-    monkeypatch.setattr(settings, "supabase_url", SUPABASE)
+    monkeypatch.setattr(settings, "neon_auth_url", AUTH_URL)
     monkeypatch.setattr(settings, "cors_origins", [SITE])
-    monkeypatch.setattr(auth, "_signing_key", lambda token, issuer: KEY.public_key())  # Supabase's key server, replaced
+    monkeypatch.setattr(auth, "_signing_key", lambda token, base: KEY.public_key())  # Neon Auth's key server, replaced
     app.dependency_overrides[get_db] = lambda: db
     try:
         yield TestClient(app)
@@ -55,11 +54,11 @@ def client(db, monkeypatch) -> Iterator[TestClient]:
         app.dependency_overrides.clear()
 
 
-def token(sub="user_abc", key=KEY, algorithm="ES256", **overrides) -> str:
+def token(sub="user_abc", key=KEY, algorithm="EdDSA", **overrides) -> str:
     now = int(time.time())
     claims = {
-        "sub": sub, "iss": ISSUER, "aud": "authenticated", "role": "authenticated", "iat": now, "exp": now + 60,
-        "email": "ana@example.test", "app_metadata": {"provider": "google", "providers": ["google"]},
+        "sub": sub, "iss": ORIGIN, "aud": ORIGIN, "role": "authenticated", "iat": now, "exp": now + 60,
+        "email": "ana@example.test", "emailVerified": True,
     }
     claims.update(overrides)
     claims = {k: v for k, v in claims.items() if v is not None}
@@ -86,7 +85,7 @@ def test_a_valid_token_signs_the_person_in_and_creates_their_user_once(client, d
     assert db.scalar(select(func.count()).select_from(User).where(User.auth_user_id == "user_abc")) == 1
 
 
-def test_two_supabase_users_are_two_different_people(client):
+def test_two_neon_users_are_two_different_people(client):
     one = me(client, **bearer(token("user_one"))).json()["id"]
     two = me(client, **bearer(token("user_two"))).json()["id"]
     assert one != two
@@ -100,11 +99,11 @@ def test_a_changed_email_is_kept_and_a_missing_one_changes_nothing(client, db):
     assert db.scalar(select(User.email).where(User.auth_user_id == "user_abc")) == "new@example.test"
 
 
-def test_an_rsa_signed_token_is_accepted_too(client, monkeypatch):
+def test_only_neon_auths_kind_of_signature_is_accepted(client, monkeypatch):
     rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    monkeypatch.setattr(auth, "_signing_key", lambda token, issuer: rsa_key.public_key())
-    assert me(client, **bearer(token(key=rsa_key, algorithm="RS256"))).status_code == 200
-    assert me(client, **bearer(token())).status_code == 401  # an ES256 header against an RSA key: refused, not a crash
+    assert me(client, **bearer(token(key=rsa_key, algorithm="RS256"))).status_code == 401
+    monkeypatch.setattr(auth, "_signing_key", lambda token, base: rsa_key.public_key())
+    assert me(client, **bearer(token())).status_code == 401  # the wrong kind of key: refused, not a crash
 
 
 # ---------------------------------------------------------------- refusing bad tokens
@@ -119,11 +118,11 @@ def test_tokens_that_must_be_refused(client):
         "no subject": token(sub=None),
         "no expiry": token(exp=None),
         "signed by another key": token(key=OTHER_KEY),
-        "another audience": token(aud="anon"),
+        "another audience": token(aud="https://evil.example.test"),
         "no audience": token(aud=None),
-        "the public or service key's role": token(role="anon"),
+        "an anonymous visitor": token(role="anonymous"),
         "no role": token(role=None),
-        "an anonymous visitor": token(is_anonymous=True),
+        "a banned account": token(banned=True),
         "not yet valid": token(nbf=now + 3600),
         "empty subject": token(sub=""),
         "garbage": "not.a.token",
@@ -145,7 +144,7 @@ def test_the_algorithm_cannot_be_chosen_by_the_token(client):
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
     head = b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
-    body = b64(json.dumps({"sub": "user_evil", "iss": ISSUER, "iat": now, "exp": now + 60}).encode())
+    body = b64(json.dumps({"sub": "user_evil", "iss": ORIGIN, "iat": now, "exp": now + 60}).encode())
     signature = b64(hmac.new(public_pem, f"{head}.{body}".encode(), hashlib.sha256).digest())
     assert me(client, **bearer(f"{head}.{body}.{signature}")).status_code == 401
     unsigned = f"{b64(json.dumps({'alg': 'none'}).encode())}.{body}."
@@ -171,9 +170,9 @@ def test_no_credentials_at_all_is_401(client):
 # ---------------------------------------------------------------- failing closed
 
 
-def test_without_supabase_settings_every_token_gets_503(client, monkeypatch):
-    for value in (None, "", "   ", "http://abc.supabase.co", "abc.supabase.co"):
-        monkeypatch.setattr(settings, "supabase_url", value)
+def test_without_neon_auth_settings_every_token_gets_503(client, monkeypatch):
+    for value in (None, "", "   ", "http://ep.example.test/neondb/auth", "ep.example.test"):
+        monkeypatch.setattr(settings, "neon_auth_url", value)
         assert me(client, **bearer(token())).status_code == 503, value
 
 
@@ -235,60 +234,41 @@ def test_the_browser_may_send_the_authorization_header(client):
 # ---------------------------------------------------------------- is the email really theirs? (used for invitations)
 
 
-def account(**changes) -> dict:
-    identity = {"provider": "google", "identity_data": {"email": "Ana@Example.test", "email_verified": True}}
-    identity.update(changes.pop("identity", {}))
-    return {"id": "user_abc", "identities": [identity], **changes}
+def neon_accounts(db: Session, *rows: tuple[str, str]) -> None:
+    """A stand-in for Neon Auth's table, made inside the test's rolled-back transaction."""
+    db.execute(text("CREATE SCHEMA neon_auth"))
+    db.execute(text('CREATE TABLE neon_auth.account ("userId" text, "providerId" text, password text)'))
+    for user_id, provider in rows:
+        db.execute(text('INSERT INTO neon_auth.account ("userId", "providerId") VALUES (:u, :p)'), {"u": user_id, "p": provider})
 
 
-def confirmed(monkeypatch, reply, **token_changes) -> bool:
-    monkeypatch.setattr(settings, "supabase_url", SUPABASE)
-    monkeypatch.setattr(auth, "_signing_key", lambda token, issuer: KEY.public_key())
-
-    def fetch(value, issuer):
-        assert issuer == ISSUER
-        if isinstance(reply, Exception):
-            raise reply
-        return reply
-
-    monkeypatch.setattr(auth, "_fetch_account", fetch)
-    value = token(**token_changes)
-    return auth.email_is_confirmed(value, auth.verify_token(value))
+def confirmed(monkeypatch, db: Session, **token_changes) -> bool:
+    monkeypatch.setattr(settings, "neon_auth_url", AUTH_URL)
+    monkeypatch.setattr(auth, "_signing_key", lambda token, base: KEY.public_key())
+    return auth.email_is_confirmed(db, auth.verify_token(token(**token_changes)))
 
 
-def test_a_google_identity_with_the_same_verified_email_confirms_it(monkeypatch):
-    assert confirmed(monkeypatch, account()) is True
+def test_a_verified_address_on_a_google_only_account_is_confirmed(monkeypatch, db):
+    neon_accounts(db, ("user_abc", "google"), ("user_other", "credential"))
+    assert confirmed(monkeypatch, db) is True
 
 
-def test_every_doubt_means_the_email_is_not_confirmed(monkeypatch):
-    other = {"email": "boss@example.test", "email_verified": True}
-    doubts = {
-        "google reports another address (the account email was changed)": account(identity={"identity_data": other}),
-        "not verified": account(identity={"identity_data": {"email": "ana@example.test", "email_verified": False}}),
-        "an email-and-password identity": account(identity={"provider": "email"}),
-        "another person's record": account(id="user_zzz"),
-        "no identities": account(identities=None),
-        "not a record": [],
-        "Supabase unreachable": httpx2.ConnectError("down"),
-        "not JSON": ValueError("bad"),
-    }
-    for name, reply in doubts.items():
-        assert confirmed(monkeypatch, reply) is False, name
+@pytest.mark.parametrize(
+    "rows, changes",
+    [
+        ([("user_abc", "credential")], {}),  # a password account
+        ([("user_abc", "google"), ("user_abc", "credential")], {}),  # someone set a password on this address first
+        ([], {}),  # nothing on record
+        ([("user_abc", "google")], {"emailVerified": False}),
+        ([("user_abc", "google")], {"emailVerified": "true"}),
+        ([("user_abc", "google")], {"emailVerified": None}),
+    ],
+)
+def test_every_doubt_means_the_email_is_not_confirmed(monkeypatch, db, rows, changes):
+    neon_accounts(db, *rows)
+    assert confirmed(monkeypatch, db, **changes) is False
 
 
-def test_a_user_cannot_confirm_themselves_through_user_metadata(monkeypatch):
-    claims = {"app_metadata": {"providers": ["email"]}, "user_metadata": {"email_verified": True}}
-    assert confirmed(monkeypatch, account(), **claims) is False
-
-
-def test_supabase_is_asked_with_the_public_key_and_the_persons_own_token(monkeypatch):
-    asked = {}
-
-    def get(url, headers, timeout):
-        asked.update(url=url, headers=headers)
-        return httpx2.Response(200, json=account(), request=httpx2.Request("GET", url))
-
-    monkeypatch.setattr(settings, "supabase_publishable_key", "sb_publishable_test")
-    monkeypatch.setattr(auth.httpx2, "get", get)
-    assert auth._fetch_account("the-token", ISSUER) == account()
-    assert asked == {"url": f"{ISSUER}/user", "headers": {"apikey": "sb_publishable_test", "Authorization": "Bearer the-token"}}
+def test_without_the_accounts_table_nothing_is_confirmed_and_the_request_carries_on(monkeypatch, db):
+    assert confirmed(monkeypatch, db) is False
+    assert db.execute(text("SELECT 1")).scalar_one() == 1  # the failed look did not spoil the transaction

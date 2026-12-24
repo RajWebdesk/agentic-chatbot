@@ -1,9 +1,9 @@
 """Who am I (Phase 7, task 7.1): the dashboard asks this right after sign-in.
 
-    GET /api/me      headers: Authorization: Bearer <Supabase access token>
+    GET /api/me      headers: Authorization: Bearer <Neon Auth access token>
                      answer: {"id": "<our user id>", "email": "..." or null}
 
-The first successful call for a new Supabase user creates their `users` row. Staying signed in is Supabase's job; this endpoint
+The first successful call for a new Neon Auth user creates their `users` row. Staying signed in is Neon Auth's job; this endpoint
 only proves the backend accepts the token and tells the dashboard which id the roles are checked against.
 """
 

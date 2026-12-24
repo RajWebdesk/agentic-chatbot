@@ -30,12 +30,12 @@ IS_WINDOWS = os.name == "nt"
 # orjson 3.13.0 (transitive via langsmith and langgraph-sdk, never imported by our code, no fixed release yet): docs/SECURITY.md.
 ACCEPTED_BACKEND_ADVISORIES = ["PYSEC-2026-4403", "PYSEC-2026-4404", "PYSEC-2026-4405", "PYSEC-2026-4406"]
 
-# Throwaway values so the frontend can be built without a real sign-in service.
-BUILD_ENV = {"NEXT_PUBLIC_SUPABASE_URL": "https://example.supabase.co", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_dummy_for_build_only"}
+# The frontend builds without a sign-in service: its sign-in settings are only read while it serves requests.
+BUILD_ENV: dict[str, str] = {}
 
 SECRET_PATTERN = re.compile(
     r"AIza[0-9A-Za-z_-]{30,}|sk_live_[0-9A-Za-z]{10,}|pk_live_[0-9A-Za-z]{10,}|shpat_[0-9a-f]{20,}|shpss_[0-9a-f]{20,}"
-    r"|sb_secret_[0-9A-Za-z_-]{20,}|npg_[0-9A-Za-z]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{10,}|ghp_[0-9A-Za-z]{30,}|lsv2_[0-9A-Za-z_]{20,}"
+    r"|nsk_live_[0-9A-Za-z]{10,}|napi_[0-9A-Za-z]{30,}|npg_[0-9A-Za-z]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{10,}|ghp_[0-9A-Za-z]{30,}|lsv2_[0-9A-Za-z_]{20,}"
 )
 SKIP_SUFFIXES = {".png", ".jpg", ".ico", ".pdf", ".lock", ".woff", ".woff2"}
 

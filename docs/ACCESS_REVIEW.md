@@ -13,7 +13,7 @@ and `tests/test_endpoint_inventory.py` (everything else).
 | `POST /api/session` | A website that is on a project's allowed list, with that project's widget id | `app/sessions.py`: unknown widget id, unlisted website and missing Origin all get the same 403; suspended project 403; limits per project and per network address (429) |
 | `GET /api/widget-config` | The same as `POST /api/session` | Returns only the assistant name and greeting; no session is created; unknown widget id, unlisted website, missing Origin and a suspended project get 403 |
 | `POST /api/chat`, `GET /api/conversations/{id}/messages`, `POST /api/actions/{id}/confirm`, `/cancel` | The holder of a signed visitor session token | `get_chat_session`: the project and session come from the signed token, never from the request; the conversation must belong to that session; limits per session, project and address |
-| `GET /api/me`, `GET /api/projects`, `POST /api/projects` | Any signed-in dashboard user (their own data only) | `get_current_user_id` (Supabase token verified by the backend); the list shows only the caller's projects |
+| `GET /api/me`, `GET /api/projects`, `POST /api/projects` | Any signed-in dashboard user (their own data only) | `get_current_user_id` (Neon Auth token verified by the backend); the list shows only the caller's projects |
 | `GET /health`, `GET /health/db` | Anyone | Return no secrets and no data (tested) |
 | `POST /dev/db-test` | Development only | 404 outside development (tested) |
 | `/docs`, `/redoc`, `/openapi.json` | Development only | Not served outside development (start-up wiring, tested) |
@@ -33,7 +33,7 @@ except suspend and widget-id rotation; staff view and handle requests. The full 
 
 ## Open items
 
-- Sign-in claims and the invitation email check (Supabase, D-096) have only been tested with throwaway tokens and a stand-in
-  account record. Re-review with the real Supabase project (`GO_LIVE.md` step 10).
+- Sign-in claims and the invitation email check (Neon Auth, D-097) have only been tested with throwaway tokens and a stand-in
+  account table. Re-review with the real Neon project (`GO_LIVE.md` step 9).
 - Whether `staff` may read conversation text is still an owner decision (open since D-080).
 - Per-address limits only work when `TRUSTED_PROXY_HOPS` matches the real number of proxies in front of the backend.

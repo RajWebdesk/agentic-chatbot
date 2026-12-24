@@ -152,10 +152,10 @@ MEMBER_ROLES = ("owner", "admin", "staff")
 
 
 class User(Base):
-    """A dashboard user (Phase 7, D-082). Login itself is Supabase Auth's job; this row only maps the Supabase user to OUR id.
+    """A dashboard user (Phase 7, D-082). Login itself is Neon Auth's job; this row only maps the Neon Auth user to OUR id.
 
     `project_members.user_id` holds this `id`. It has no foreign key on purpose: development and test users made with the
-    development-only header have no row here. The email is the one Supabase reports; nothing else about the person is kept.
+    development-only header have no row here. The email is the one Neon Auth reports; nothing else about the person is kept.
     """
 
     __tablename__ = "users"

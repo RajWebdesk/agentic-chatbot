@@ -1,6 +1,6 @@
-"""Where original uploaded files are kept (Phase 5, decisions D-057 and D-096).
+"""Where original uploaded files are kept (Phase 5, decisions D-057 and D-097).
 
-A tiny interface (`save`, `read`, `delete`) with two real adapters, a folder and Supabase Storage, so the place can change
+A tiny interface (`save`, `read`, `delete`) with two real adapters, a folder and an S3-compatible bucket, so the place can change
 by a setting without touching the rest of the code.
 
 Safety: the storage key is built only from two UUIDs and a file type we control, never from the
@@ -11,20 +11,37 @@ import uuid
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-import httpx2
-
 from app.config import Settings
 
-STORAGE_TIMEOUT_SECONDS = 20.0
-_shared_client: httpx2.Client | None = None
+STORAGE_TIMEOUT_SECONDS = 20
+_s3_clients: dict[tuple[str, str, str], object] = {}  # one connection pool per store (a storage object is made per request)
 
 
-def _http_client() -> httpx2.Client:
-    """One connection pool for all requests (a storage object is made per request)."""
-    global _shared_client
-    if _shared_client is None:
-        _shared_client = httpx2.Client(timeout=STORAGE_TIMEOUT_SECONDS)
-    return _shared_client
+def s3_client(endpoint_url: str, region: str, access_key_id: str, secret_access_key: str):
+    """A boto3 client for an S3-compatible store: path-style addresses (the only kind Neon accepts), short timeouts."""
+    cache_key = (endpoint_url, region, access_key_id)
+    if cache_key not in _s3_clients:
+        import boto3  # loaded only when a bucket is used
+        from botocore.config import Config
+
+        _s3_clients[cache_key] = boto3.client(
+            "s3",
+            endpoint_url=endpoint_url,
+            region_name=region,
+            aws_access_key_id=access_key_id,
+            aws_secret_access_key=secret_access_key,
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "path"},
+                connect_timeout=5,
+                read_timeout=STORAGE_TIMEOUT_SECONDS,
+                retries={"max_attempts": 2, "mode": "standard"},
+                # Amazon's newer extra checksums are not understood by every S3-compatible store.
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
+            ),
+        )
+    return _s3_clients[cache_key]
 
 
 class StorageError(OSError):
@@ -105,63 +122,49 @@ class LocalFileStorage:
         self._path(key).unlink(missing_ok=True)
 
 
-class SupabaseFileStorage:
-    """A PRIVATE bucket in Supabase Storage, reached with the secret key from the server only. The bucket is made private when
-    the owner creates it; nothing here ever hands out a link to a file."""
+class S3FileStorage:
+    """A PRIVATE bucket in an S3-compatible store, reached from the server only. The bucket is made private when the owner
+    creates it; nothing here ever hands out a link to a file."""
 
-    def __init__(self, url: str, secret_key: str, bucket: str, client: httpx2.Client | None = None) -> None:
-        if not url or not secret_key:
-            raise StorageError("Supabase Storage needs SUPABASE_URL and SUPABASE_SECRET_KEY.")
-        self._base = f"{url.rstrip('/')}/storage/v1/object/{bucket}"
-        self._headers = {"apikey": secret_key, "Authorization": f"Bearer {secret_key}"}
-        self._client = client or _http_client()
+    def __init__(self, client, bucket: str) -> None:
+        self._client = client
+        self._bucket = bucket
 
     key_for = staticmethod(key_for)
 
-    def _request(self, method: str, key: str, **kwargs) -> httpx2.Response:
-        url = f"{self._base}/{check_key(key)}"
-        headers = {**self._headers, **kwargs.pop("headers", {})}
+    def _call(self, operation: str, key: str, **kwargs):
+        from botocore.exceptions import BotoCoreError, ClientError
+
+        key = check_key(key)
         try:
-            return self._client.request(method, url, headers=headers, **kwargs)
-        except httpx2.HTTPError as exc:
+            return getattr(self._client, operation)(Bucket=self._bucket, Key=key, **kwargs)
+        except ClientError as exc:
+            code = str(exc.response.get("Error", {}).get("Code", ""))
+            if code in ("NoSuchKey", "404"):
+                raise FileNotFoundError(key) from None
+            raise StorageError(f"the file store refused the request ({code or 'unknown'})") from None
+        except BotoCoreError as exc:
             raise StorageError(f"the file store could not be reached ({type(exc).__name__})") from None
 
-    @staticmethod
-    def _is_missing(response: httpx2.Response) -> bool:
-        """Storage answers 404, or (older) 400 with a "not_found" body, for a file that is not there."""
-        if response.status_code == 404:
-            return True
-        if response.status_code != 400:
-            return False
-        try:
-            body = response.json()
-            return str(body.get("statusCode")) == "404" or body.get("error") == "not_found"
-        except (ValueError, AttributeError):
-            return False
-
     def save(self, key: str, data: bytes) -> None:
-        headers = {"Content-Type": "application/octet-stream", "x-upsert": "true"}
-        response = self._request("POST", key, content=data, headers=headers)
-        if not response.is_success:
-            raise StorageError(f"the file store refused to save (HTTP {response.status_code})")
+        self._call("put_object", key, Body=data, ContentType="application/octet-stream")
 
     def read(self, key: str) -> bytes:
-        response = self._request("GET", key)
-        if self._is_missing(response):
-            raise FileNotFoundError(key)
-        if not response.is_success:
-            raise StorageError(f"the file store refused to read (HTTP {response.status_code})")
-        return response.content
+        return self._call("get_object", key)["Body"].read()
 
     def delete(self, key: str) -> None:
-        response = self._request("DELETE", key)
-        if not response.is_success and not self._is_missing(response):
-            raise StorageError(f"the file store refused to delete (HTTP {response.status_code})")
+        try:
+            self._call("delete_object", key)
+        except FileNotFoundError:
+            pass  # already gone
 
 
 def from_settings(settings: Settings) -> FileStorage:
     """The storage the settings choose."""
-    if settings.knowledge_storage == "supabase":
-        secret = settings.supabase_secret_key.get_secret_value() if settings.supabase_secret_key else ""
-        return SupabaseFileStorage(settings.supabase_url or "", secret, settings.knowledge_storage_bucket)
+    if settings.knowledge_storage == "s3":
+        key_id, secret = settings.s3_access_key_id, settings.s3_secret_access_key
+        if not (settings.s3_endpoint_url and settings.s3_region and key_id and secret):
+            raise StorageError("S3 storage needs S3_ENDPOINT_URL, S3_REGION, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY.")
+        client = s3_client(settings.s3_endpoint_url, settings.s3_region, key_id.get_secret_value(), secret.get_secret_value())
+        return S3FileStorage(client, settings.knowledge_storage_bucket)
     return LocalFileStorage(settings.knowledge_storage_dir)

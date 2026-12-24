@@ -149,7 +149,7 @@ class MemberOut(BaseModel):
     user_id: uuid.UUID
     role: str
     created_at: datetime
-    email: str | None = None  # known only for people who signed in through Supabase
+    email: str | None = None  # known only for people who signed in through Neon Auth
 
 
 class MemberList(BaseModel):

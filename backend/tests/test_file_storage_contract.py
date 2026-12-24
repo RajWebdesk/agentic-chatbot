@@ -4,45 +4,48 @@ import uuid
 
 import pytest
 
-import httpx2
+import io
 
-from app.knowledge.storage import FileStorage, InMemoryFileStorage, LocalFileStorage, StorageError, SupabaseFileStorage
+from botocore.exceptions import ClientError, EndpointConnectionError
 
-SECRET = "sb_secret_test_only"
+from app.knowledge.storage import (
+    FileStorage,
+    InMemoryFileStorage,
+    LocalFileStorage,
+    S3FileStorage,
+    StorageError,
+    from_settings,
+    s3_client,
+)
 
-
-def fake_supabase(files: dict[str, bytes], seen: list | None = None) -> httpx2.Client:
-    """Stands in for Supabase Storage: the same paths, and a "not_found" body with status 400 for a missing file."""
-    prefix = "/storage/v1/object/knowledge/"
-
-    def handle(request: httpx2.Request) -> httpx2.Response:
-        if seen is not None:
-            seen.append(request)
-        assert request.url.path.startswith(prefix)
-        key = request.url.path[len(prefix):]
-        if request.method == "POST":
-            files[key] = request.content
-            return httpx2.Response(200, json={"Key": key})
-        if key not in files:
-            return httpx2.Response(400, json={"statusCode": "404", "error": "not_found", "message": "Object not found"})
-        if request.method == "DELETE":
-            del files[key]
-            return httpx2.Response(200, json={})
-        return httpx2.Response(200, content=files[key])
-
-    return httpx2.Client(transport=httpx2.MockTransport(handle))
+SECRET = "nsk_live_test_only"
 
 
-def supabase(client: httpx2.Client) -> SupabaseFileStorage:
-    return SupabaseFileStorage("https://abc.supabase.co/", SECRET, "knowledge", client=client)
+class FakeS3:
+    """The three S3 calls the adapter makes, failing the way the real ones do."""
+
+    def __init__(self) -> None:
+        self.files: dict[tuple[str, str], bytes] = {}
+
+    def put_object(self, Bucket, Key, Body, ContentType):
+        self.files[Bucket, Key] = Body
+
+    def get_object(self, Bucket, Key):
+        if (Bucket, Key) not in self.files:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return {"Body": io.BytesIO(self.files[Bucket, Key])}
+
+    def delete_object(self, Bucket, Key):
+        self.files.pop((Bucket, Key), None)
+
 
 P, D = uuid.uuid4(), uuid.uuid4()
 
 
-@pytest.fixture(params=["local", "memory", "supabase"])
+@pytest.fixture(params=["local", "memory", "s3"])
 def storage(request, tmp_path):
-    if request.param == "supabase":
-        return supabase(fake_supabase({}))
+    if request.param == "s3":
+        return S3FileStorage(FakeS3(), "knowledge")
     return LocalFileStorage(tmp_path / "files") if request.param == "local" else InMemoryFileStorage()
 
 
@@ -97,32 +100,55 @@ def test_two_projects_never_share_a_key(storage):
     assert storage.read(a) == b"A" and storage.read(b) == b"B"
 
 
-def test_supabase_requests_carry_the_secret_key_and_overwrite():
-    seen: list = []
-    store = supabase(fake_supabase({}, seen))
-    store.save(store.key_for(P, D, "pdf"), b"x")
-    request = seen[0]
-    assert str(request.url) == f"https://abc.supabase.co/storage/v1/object/knowledge/{P}/{D}.pdf"
-    assert request.headers["apikey"] == SECRET and request.headers["authorization"] == f"Bearer {SECRET}"
-    assert request.headers["x-upsert"] == "true"
+def test_the_s3_client_uses_path_style_addresses_and_signs_with_the_key():
+    from botocore.awsrequest import AWSResponse
+
+    seen = []
+
+    class Empty:
+        def stream(self):
+            yield b""
+
+    def capture(request, **_):
+        seen.append(request)
+        return AWSResponse(request.url, 200, {}, Empty())
+
+    client = s3_client("https://br-test.storage.example.test", "us-east-2", "nak_live_test", SECRET)
+    client.meta.events.register("before-send.s3", capture)
+    try:
+        S3FileStorage(client, "knowledge").save(f"{P}/{D}.pdf", b"x")
+    finally:
+        client.meta.events.unregister("before-send.s3", capture)
+    assert seen[0].method == "PUT"
+    assert seen[0].url == f"https://br-test.storage.example.test/knowledge/{P}/{D}.pdf"
+    authorization = seen[0].headers["Authorization"].decode()
+    assert authorization.startswith("AWS4-HMAC-SHA256 Credential=nak_live_test/") and SECRET not in authorization
 
 
-def test_a_supabase_failure_is_a_storage_error_without_the_key_or_the_reply():
-    def refuse(request):
-        return httpx2.Response(403, text=f"denied {SECRET}")
+def test_a_store_failure_is_a_storage_error_without_the_key_or_the_reply():
+    class Broken(FakeS3):
+        def __init__(self, error):
+            super().__init__()
+            self.error = error
 
-    def down(request):
-        raise httpx2.ConnectError(f"cannot reach {request.url} {SECRET}")
+        def _fail(self, **_):
+            raise self.error
 
-    for handler in (refuse, down):
-        store = supabase(httpx2.Client(transport=httpx2.MockTransport(handler)))
+        put_object = get_object = delete_object = lambda self, **kwargs: self._fail()
+
+    refused = ClientError({"Error": {"Code": "AccessDenied", "Message": f"no {SECRET}"}}, "PutObject")
+    down = EndpointConnectionError(endpoint_url=f"https://{SECRET}.example.test")
+    for error in (refused, down):
+        store = S3FileStorage(Broken(error), "knowledge")
         for call in (lambda: store.save("a/b.txt", b"x"), lambda: store.read("a/b.txt"), lambda: store.delete("a/b.txt")):
-            with pytest.raises(StorageError) as error:
+            with pytest.raises(StorageError) as caught:
                 call()
-            assert SECRET not in str(error.value) and error.value.__cause__ is None
+            assert SECRET not in str(caught.value) and caught.value.__cause__ is None
 
 
-def test_supabase_storage_needs_its_address_and_key():
-    for url, key in (("", SECRET), ("https://abc.supabase.co", "")):
-        with pytest.raises(StorageError):
-            SupabaseFileStorage(url, key, "knowledge")
+def test_s3_storage_needs_all_its_settings():
+    from app.config import Settings
+
+    partial = Settings(_env_file=None, postgres_password="x", knowledge_storage="s3", s3_endpoint_url="https://s.example.test")
+    with pytest.raises(StorageError):
+        from_settings(partial)

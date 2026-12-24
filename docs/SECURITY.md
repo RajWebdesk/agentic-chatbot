@@ -64,13 +64,13 @@ sections 4 and 11).
   that does not exist; a member without the permission gets 403. An admin cannot add, promote, change or remove an owner;
   a project always keeps one owner. The caller is named by the test-only `X-Dev-User-Id` header (off unless `ALLOW_DEV_USER_HEADER=true`, and never through a tunnel or proxy; D-094), which is NOT
   security (anyone can claim to be anyone), so these endpoints still answer 403 outside development until login exists.
-- **Dashboard login (Supabase Auth since 2026-12-24, D-096; before that Clerk, D-082):** Supabase handles the Google sign-in; we
-  store no passwords. The backend verifies the access token on every management request (`app/auth.py`): an ES256 or RS256
-  signature against Supabase's published keys (never a shared secret), expiry, issuer, audience and role; anonymous accounts are
-  refused. No sign-in settings: 503 for everyone, never a free pass. A request with a bearer token never falls back to the
-  development header, which is refused outside development. The token's `user_metadata` is user-editable and is never trusted.
-  Team invites are accepted only when a trusted provider (Google) reports that same email as verified for this account, checked
-  with Supabase itself at the moment of joining; once, within 14 days.
+- **Dashboard login (Neon Auth since 2026-12-24, D-097; before that Clerk, D-082):** Neon Auth handles the Google sign-in; we
+  store no passwords. The backend verifies the access token on every management request (`app/auth.py`): an EdDSA signature
+  against the project's published keys, expiry, issuer, audience and role; anonymous and banned accounts are refused. No
+  sign-in settings: 503 for everyone, never a free pass. A request with a bearer token never falls back to the development
+  header, which is refused outside development.
+  Team invites are accepted only when the token says the email is verified AND the account signs in through Google only (read
+  from Neon Auth's account table; the application may see two columns of it, never passwords or tokens); once, within 14 days.
   Conversation history, usage and AI settings are read-only and visible to every member of the project (staff included); the conversation text is customers' words, so the dashboard shows it but nothing copies it elsewhere. Tool arguments and results are never returned, only name, success and time.
   Still to do: MFA before real customers, authorized project switching in the dashboard (7.5), widget checks (Phase 8).
 

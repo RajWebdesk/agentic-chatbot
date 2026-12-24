@@ -1,6 +1,6 @@
 "use client";
 
-import { browserClient } from "../../lib/supabase/client";
+import { authClient, forgetToken } from "../../lib/auth/client";
 import { useSignedIn } from "../../lib/useSignedIn";
 
 export default function AccountMenu() {
@@ -8,7 +8,8 @@ export default function AccountMenu() {
   if (!isSignedIn) return null;
 
   async function signOut() {
-    await browserClient()?.auth.signOut({ scope: "local" }); // this browser only
+    await authClient.signOut();
+    forgetToken();
     // A full load on purpose, so nothing from the old sign-in stays in memory or on screen.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign("/sign-in");

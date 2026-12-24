@@ -4,9 +4,10 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
-### Changed (2026-12-24; D-096, going live on free services; no migration)
-- Dashboard sign-in is now Supabase Auth with Google (Clerk removed). New settings: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`; frontend `NEXT_PUBLIC_SUPABASE_*`. The `CLERK_*` settings are no longer read.
-- Uploaded documents can be kept in a private Supabase Storage bucket (`KNOWLEDGE_STORAGE=supabase`).
+### Changed (2026-12-24; D-096 and D-097, going live on free services; no migration)
+- Dashboard sign-in is now Neon Auth with Google (Clerk removed). New settings: backend `NEON_AUTH_URL`; frontend `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`. The `CLERK_*` settings are no longer read.
+- Invitations are accepted only by a Google-only account with a verified address.
+- Uploaded documents can be kept in a private S3-compatible bucket (`KNOWLEDGE_STORAGE=s3`, `S3_*`).
 - A free AI key may serve real customers only with `ALLOW_FREE_AI_KEY_FOR_CUSTOMERS=true`.
 - `CLIENT_IP_HEADER` for hosts whose edge writes the visitor's address (Render: `cf-connecting-ip`).
 - Deployment: `render.yaml`, `netlify.toml`, `scripts/setup_live_database.py`, a daily clean-up workflow, `docs/GO_LIVE.md`.

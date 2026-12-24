@@ -1,13 +1,13 @@
 """Phase 7, step 3 (plan task 7.10): inviting people to a project by email.
 
-Signing in uses throwaway Supabase-style tokens (see test_login.py), and Supabase's account record is stood in for. Real PostgreSQL in a rolled-back transaction.
+Signing in uses throwaway Neon Auth-style tokens (see test_login.py), and Neon Auth's record of how an account signs in is
+stood in for. Real PostgreSQL in a rolled-back transaction.
 """
 
 import uuid
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 
-import jwt
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
@@ -19,18 +19,15 @@ from app.config import settings
 from app.db import engine, get_db
 from app.main import app
 from app.models import ProjectInvite, ProjectMember
-from test_login import KEY, SITE, SUPABASE, bearer, token
+from test_login import AUTH_URL, KEY, SITE, bearer, token
 
 URL = "/api/projects"
-ASKED: list[str] = []  # each time Supabase was asked about someone, in this test
+ASKED: list[str] = []  # each time an account's sign-in methods were looked up, in this test
 
 
-def fake_account(value: str, issuer: str) -> dict:
-    """Supabase's record of the person in `value`: a Google identity, verified as the test's token says."""
-    claims = jwt.decode(value, options={"verify_signature": False})
-    ASKED.append(claims["sub"])
-    data = {"email": claims["email"], "email_verified": claims.get("test_email_verified")}
-    return {"id": claims["sub"], "identities": [{"provider": "google", "identity_data": data}]}
+def fake_methods(db, auth_user_id: str) -> set[str]:
+    ASKED.append(auth_user_id)
+    return {"google", "credential"} if auth_user_id.startswith("user_password") else {"google"}
 
 
 @pytest.fixture
@@ -48,10 +45,10 @@ def db() -> Iterator[Session]:
 
 @pytest.fixture
 def api(db, monkeypatch) -> Iterator[TestClient]:
-    monkeypatch.setattr(settings, "supabase_url", SUPABASE)
+    monkeypatch.setattr(settings, "neon_auth_url", AUTH_URL)
     monkeypatch.setattr(settings, "cors_origins", [SITE])
     monkeypatch.setattr(auth, "_signing_key", lambda t, issuer: KEY.public_key())
-    monkeypatch.setattr(auth, "_fetch_account", fake_account)
+    monkeypatch.setattr(auth, "_sign_in_methods", fake_methods)
     ASKED.clear()
     app.dependency_overrides[get_db] = lambda: db
     try:
@@ -61,9 +58,8 @@ def api(db, monkeypatch) -> Iterator[TestClient]:
 
 
 def person(name: str, *, verified: bool | None = True, email: str | None = None) -> dict[str, str]:
-    """Headers of a signed-in person (first use creates their user). `verified=None`: an email-and-password account, which
-    no trusted provider vouches for."""
-    extra = {"app_metadata": {"providers": ["email"]}} if verified is None else {"test_email_verified": verified}
+    """Headers of a signed-in person (first use creates their user). `verified=None`: the token says nothing about it."""
+    extra = {"emailVerified": verified}
     return bearer(token(f"user_{name}", email=email or f"{name}@example.test", **extra))
 
 
@@ -236,7 +232,7 @@ def test_deleting_a_project_removes_its_invites(db, api, shop):
     assert db.scalar(select(func.count()).select_from(ProjectMember).where(ProjectMember.project_id == uuid.UUID(shop["id"]))) == 0
 
 
-def test_supabase_is_asked_only_when_an_invitation_is_waiting(api, shop):
+def test_accounts_are_looked_up_only_when_an_invitation_is_waiting(api, shop):
     ASKED.clear()
     person_headers = person("zed")
     api.get("/api/me", headers=person_headers)
@@ -246,3 +242,11 @@ def test_supabase_is_asked_only_when_an_invitation_is_waiting(api, shop):
     assert ASKED == ["user_zed"]
     api.get("/api/me", headers=person_headers)  # the invitation is used up
     assert ASKED == ["user_zed"]
+
+
+def test_an_account_that_also_has_a_password_cannot_use_an_invitation(api, shop):
+    """Someone who registered another person's address with a password must not inherit that person's invitation."""
+    assert invite(api, shop, "ana", email="password_victim@example.test").status_code == 201
+    headers = person("password_victim")
+    assert api.get("/api/me", headers=headers).status_code == 200
+    assert api.get("/api/projects", headers=headers).json()["projects"] == []
