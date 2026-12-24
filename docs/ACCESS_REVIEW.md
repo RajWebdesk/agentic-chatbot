@@ -11,6 +11,7 @@ and `tests/test_endpoint_inventory.py` (everything else).
 | Endpoint | Who may call | How it is enforced |
 |---|---|---|
 | `POST /api/session` | A website that is on a project's allowed list, with that project's widget id | `app/sessions.py`: unknown widget id, unlisted website and missing Origin all get the same 403; suspended project 403; limits per project and per network address (429) |
+| `GET /api/widget-config` | The same as `POST /api/session` | Returns only the assistant name and greeting; no session is created; unknown widget id, unlisted website, missing Origin and a suspended project get 403 |
 | `POST /api/chat`, `GET /api/conversations/{id}/messages`, `POST /api/actions/{id}/confirm`, `/cancel` | The holder of a signed visitor session token | `get_chat_session`: the project and session come from the signed token, never from the request; the conversation must belong to that session; limits per session, project and address |
 | `GET /api/me`, `GET /api/projects`, `POST /api/projects` | Any signed-in dashboard user (their own data only) | `get_current_user_id` (Clerk token verified by the backend); the list shows only the caller's projects |
 | `GET /health`, `GET /health/db` | Anyone | Return no secrets and no data (tested) |

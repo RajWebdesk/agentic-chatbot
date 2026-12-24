@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.knowledge.storage import FileStorage
 from app.models import (
+    ChatAttempt,
     Conversation,
     KnowledgeDocument,
     OrderLookupAttempt,
@@ -84,6 +85,10 @@ def purge(db: Session, *, now: datetime | None = None, project_id: uuid.UUID | N
             ),
         )
         counts.conversations = db.execute(scoped(stmt, Conversation.project_id)).rowcount  # messages, usage, handled requests go with them
+
+    # Rate-limit counts look back one day at most: two days is plenty. Not a setting.
+    stmt = delete(ChatAttempt).where(ChatAttempt.created_at < now - timedelta(days=2))
+    db.execute(scoped(stmt, ChatAttempt.project_id))
 
     if days := settings.retention_session_days:
         cutoff = now - timedelta(days=days)

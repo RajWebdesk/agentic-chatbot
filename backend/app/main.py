@@ -4,12 +4,13 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import datetime
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app.client_address import is_direct_local_request
 from app.config import settings
 from app.db import engine, get_db
 from app.errors import CatchAllErrorsMiddleware, register_error_handlers
@@ -18,6 +19,7 @@ from app.logging_setup import configure as configure_logging
 from app.models import ConnectionTest
 from app.routers import actions, chat, insights, knowledge, me, projects, requests, session, store
 from app.security.headers import SecurityHeadersMiddleware
+from app.security.limits_http import RequestLimitsMiddleware
 from app.startup_checks import enforce as enforce_safe_settings
 from app.startup_checks import is_development
 from app.widget_cors import WidgetCORSMiddleware
@@ -52,6 +54,8 @@ app = FastAPI(title=settings.app_name, lifespan=lifespan, **_docs)
 # so it sits INSIDE the CORS layer: its safe 500 answers then carry CORS headers and the browser
 # shows the message instead of "could not reach the server".
 app.add_middleware(CatchAllErrorsMiddleware)
+# Refuses oversized bodies before they are read; inside the CORS layers so the widget can show the message.
+app.add_middleware(RequestLimitsMiddleware)
 
 # Allow the frontend (a different port) to call this API from the browser.
 app.add_middleware(
@@ -117,12 +121,12 @@ class DbTestResult(BaseModel):
 
 
 @app.post("/dev/db-test", response_model=DbTestResult)
-def db_test(db: Session = Depends(get_db)) -> DbTestResult:
+def db_test(request: Request, db: Session = Depends(get_db)) -> DbTestResult:
     """Development only: writes a test record, reads it back, and counts all test records.
 
     Proves the backend can read and write the database (Phase 1 completion criteria).
     """
-    if settings.environment != "development":
+    if settings.environment != "development" or not is_direct_local_request(request):
         raise HTTPException(status_code=404, detail="Not found")
 
     record = ConnectionTest(message="Hello from the backend")

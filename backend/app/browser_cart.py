@@ -19,7 +19,7 @@ MAX_LINES = 50
 MAX_OPS_PER_REPLY = 10
 
 _Text = Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(reject_nul)]
-_VARIANT_NUMBER = re.compile(r"(\d{1,20})$")
+_VARIANT_NUMBER = re.compile(r"(?:gid://shopify/ProductVariant/)?([0-9]{1,20})")
 
 
 class BrowserCartLine(BaseModel):
@@ -61,9 +61,5 @@ class CartOp(BaseModel):
 
 def numeric_variant_id(variant_id: str) -> int | None:
     """'gid://shopify/ProductVariant/123' or '123' -> 123. None for anything else (the AI must copy ids, never invent them)."""
-    match = _VARIANT_NUMBER.search(variant_id.strip())
-    if match is None:
-        return None
-    if "/" in variant_id and "ProductVariant" not in variant_id:
-        return None
-    return int(match.group(1))
+    match = _VARIANT_NUMBER.fullmatch(variant_id.strip())
+    return int(match.group(1)) if match else None

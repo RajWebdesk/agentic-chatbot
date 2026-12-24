@@ -23,6 +23,11 @@ ROOT_DIR = BACKEND_DIR.parent
 class Settings(BaseSettings):
     app_name: str = "Central AI Commerce Assistant"
     environment: str = "development"
+    # Lets a caller name a dashboard user with the X-Dev-User-Id header instead of signing in. Tests only: it is OFF by
+    # default, and even when on it works only for a direct call from this computer in development (never through a tunnel).
+    allow_dev_user_header: bool = False
+    # Largest request body accepted anywhere except the knowledge upload (which has its own limit). 0 turns it off.
+    max_request_body_bytes: int = Field(default=131_072, ge=0)
 
     # Origins (websites) allowed to call this API from a browser.
     # The dashboard runs on port 3000 during development.
@@ -110,6 +115,9 @@ class Settings(BaseSettings):
     # sets the monthly spend cap (owner question 10): set them from your price per million tokens. 0 = off.
     limit_ai_tokens_per_project_day: int = Field(default=5_000_000, ge=0)
     limit_ai_tokens_total_day: int = Field(default=20_000_000, ge=0)
+    # Per dashboard account (security report R2), so one sign-up cannot use up what every project shares. 0 = off.
+    limit_projects_per_account: int = Field(default=3, ge=0)
+    limit_ai_tokens_per_account_day: int = Field(default=5_000_000, ge=0)  # across all projects the account created
     # The same for estimated cost in millionths of a US dollar (1_000_000 = $1); needs the AI price settings. Off by default.
     limit_ai_cost_micros_total_day: int = Field(default=0, ge=0)
     # Per network address (Phase 10, step 3): counted per project from a keyed hash of the address, never the address itself.
@@ -152,6 +160,11 @@ class Settings(BaseSettings):
     tool_timeout_seconds: float = 10.0
     tool_max_arguments_chars: int = 4000  # arguments the AI sends to a tool
     tool_max_result_chars: int = 16000  # data a tool sends back to the AI
+    # At most this many tools of ONE project run at once, so one slow store cannot tie up the workers every project
+    # shares. 0 = no cap.
+    tool_max_concurrent_per_project: int = Field(default=4, ge=0)
+    # The longest one call to a store may take in total, however slowly the store drips its answer.
+    store_total_timeout_seconds: float = Field(default=8.0, gt=0)
 
     # Shopify (Phase 4). The API version is part of every request URL, so it must look like
     # YYYY-MM. Exact stock numbers are hidden from customers unless a store allows them.

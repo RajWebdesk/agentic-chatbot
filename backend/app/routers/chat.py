@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.agent.history import fit_history
 from app.agent.loop import FALLBACK_TEXT, GROUNDING_FALLBACK_TEXT, run_agent
 from app.agent.reply_info import ReplyInfo, ToolRecord, build_reply_info
-from app.agent.prompts import build_system_prompt
+from app.agent.prompts import LEAK_ANSWER, build_system_prompt, leaks_instructions
 from app.ai.base import AIService
 from app.ai.factory import get_ai_service
 from app.ai.types import ChatMessage
@@ -20,6 +20,7 @@ from app.config import settings
 from app.db import get_db
 from app.limits import check_message_allowed
 from app.moderation import FLAG, MASK, mask_abuse
+from app.privacy import mask_card_numbers
 from app.ai.model_settings import with_project_sampling
 from app.deps import get_chat_session, get_project_context
 from app.models import Conversation, Message, ToolCall
@@ -123,13 +124,14 @@ def chat(
          ask for tools (product search, policies...), run for THIS project only.
       3. Only if the agent produced an answer, save the user message, the reply and the
          record of every tool used, together.
-    A failed AI call therefore saves nothing, so the user can safely retry.
+    A failed AI call therefore saves nothing of the conversation, so the user can safely retry. (The message still counts
+    towards the rate limits: a row with ids and a time, no text.)
     """
     # The project and the visitor come from the signed session (get_chat_session), never from the request.
     project_id = visitor.project_id
     check_message_allowed(db, project_id, visitor.session_id)  # 429 before any AI cost (D-084)
-    # Abusive words are hidden before the AI, the database or the response check see them (D-091).
-    message = mask_abuse(body.message)
+    # Card numbers are removed and abusive words hidden before the AI, the database or the response check see them (D-091).
+    message = mask_abuse(mask_card_numbers(body.message))
     conversation_id = body.conversation_id
     history: list[ChatMessage] = []
 
@@ -192,6 +194,11 @@ def chat(
             message = MASK
     if browser_cart is not None:
         reply_text = _drop_chat_cart_links(reply_text)
+    if leaks_instructions(reply_text):
+        logger.warning("reply quoted the instructions; replaced")
+        reply_text = LEAK_ANSWER
+    # A reply we could not stand behind must not change the shopper's cart behind their back.
+    cart_ops = [] if agent.guard == "replaced" or agent.text in _NOTICE_TEXTS else list(tool_context.cart_ops)
 
     if conversation_id is None:
         conversation = Conversation(project_id=project_id, session_id=visitor.session_id)
@@ -292,7 +299,7 @@ def chat(
         conversation_id=conversation_id,
         user_message=MessageOut.model_validate(user_row),
         assistant_message=assistant_out,
-        cart_ops=list(tool_context.cart_ops),
+        cart_ops=cart_ops,
     )
 
 

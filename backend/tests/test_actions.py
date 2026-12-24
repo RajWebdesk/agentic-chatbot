@@ -406,5 +406,5 @@ def test_a_reply_shows_the_button_only_while_the_action_is_open(web, world, db):
     world.confirm(action_id)
     assert world.service.open_actions(world.project.id, world.session.id, [uuid.UUID(action_id)]) == []
     other = World(db, adapter=world.adapter)
-    fresh = proposed(world)
-    assert other.service.open_actions(other.project.id, other.session.id, [uuid.UUID(fresh)]) == []  # not someone else's
+    fresh = proposed(other)  # (the first order was already sent once, so it cannot be proposed again)
+    assert world.service.open_actions(world.project.id, world.session.id, [uuid.UUID(fresh)]) == []  # not someone else's

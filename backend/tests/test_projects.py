@@ -205,23 +205,24 @@ def test_odd_website_addresses_are_refused(typed):
     assert caught.value.code == "invalid_origin"
 
 
-def test_a_website_can_belong_to_one_project_only(db):
+def test_a_website_is_listed_once_per_project_and_nobody_can_reserve_it(db):
     one, two = create_project(db, "One"), create_project(db, "Two")
     add_origin(db, one.id, "https://shop.example.com")
-    for project in (one, two):  # the same project again, and another project: same refusal
-        with pytest.raises(ProjectError) as caught:
-            add_origin(db, project.id, "HTTPS://SHOP.EXAMPLE.COM/")
-        assert caught.value.code == "origin_taken"
+    with pytest.raises(ProjectError) as caught:
+        add_origin(db, one.id, "HTTPS://SHOP.EXAMPLE.COM/")
+    assert caught.value.code == "origin_taken"
+    add_origin(db, two.id, "https://shop.example.com")  # listing it first gives no hold over it (security report R4)
+    assert [o.origin for o in list_origins(db, two.id)] == ["https://shop.example.com"]
 
 
 def test_the_database_itself_refuses_a_duplicate_or_malformed_origin(db):
     one, two = create_project(db, "One"), create_project(db, "Two")
     db.add(ProjectOrigin(project_id=one.id, origin="https://a.example.com"))
     db.flush()
-    for bad in ("https://a.example.com", "https://UPPER.example.com", "a.example.com", "https://a.example.com/x"):
+    for project, bad in ((one, "https://a.example.com"), (two, "https://UPPER.example.com"), (two, "a.example.com"), (two, "https://a.example.com/x")):
         with pytest.raises(IntegrityError):
             with db.begin_nested():
-                db.add(ProjectOrigin(project_id=two.id, origin=bad))
+                db.add(ProjectOrigin(project_id=project.id, origin=bad))
                 db.flush()
 
 
@@ -394,8 +395,8 @@ def test_origins_through_the_api(client):
 def test_an_origin_of_another_project_cannot_be_taken_or_removed(client):
     one, two = make(client, "One"), make(client, "Two")
     added = client.post(f"{URL}/{one['id']}/origins", json={"origin": "https://one.example.com"}).json()
-    taken = client.post(f"{URL}/{two['id']}/origins", json={"origin": "https://one.example.com"})
-    assert taken.status_code == 409 and "One" not in taken.text  # does not say who owns it
+    same = client.post(f"{URL}/{two['id']}/origins", json={"origin": "https://one.example.com"})
+    assert same.status_code == 201  # no project can reserve a website (security report R4)
     assert client.delete(f"{URL}/{two['id']}/origins/{added['id']}").status_code == 404
     assert [o["origin"] for o in client.get(f"{URL}/{one['id']}").json()["origins"]] == ["https://one.example.com"]
 
@@ -424,3 +425,26 @@ def test_the_demo_script_refuses_outside_development(monkeypatch, capsys):
     monkeypatch.setattr(settings, "environment", "production")
     assert demo_main([]) == 1
     assert "development only" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- projects per account (security report R2)
+
+
+def test_one_account_can_create_only_so_many_projects(client, monkeypatch):
+    monkeypatch.setattr(settings, "limit_projects_per_account", 2)
+    me = {"X-Dev-User-Id": str(uuid.uuid4())}
+    for number in range(2):
+        assert client.post(URL, json={"name": f"Mine {number}"}, headers=me).status_code == 201
+    refused = client.post(URL, json={"name": "One too many"}, headers=me)
+    assert refused.status_code == 403 and "at most 2 projects" in refused.json()["detail"]
+    assert client.post(URL, json={"name": "Theirs"}, headers={"X-Dev-User-Id": str(uuid.uuid4())}).status_code == 201
+
+
+def test_leaving_a_project_does_not_free_up_a_place(client, db, monkeypatch):
+    monkeypatch.setattr(settings, "limit_projects_per_account", 1)
+    user = uuid.uuid4()
+    me = {"X-Dev-User-Id": str(user)}
+    assert client.post(URL, json={"name": "Mine"}, headers=me).status_code == 201
+    db.execute(delete(ProjectMember).where(ProjectMember.user_id == user))
+    db.commit()
+    assert client.post(URL, json={"name": "Again"}, headers=me).status_code == 403

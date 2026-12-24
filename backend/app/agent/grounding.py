@@ -31,8 +31,20 @@ from app.tools.executor import ToolExecution
 # "Rs", "INR" and "USD" only count as a currency when they are a separate word: otherwise the end
 # of "orders 2 working days" would be read as "Rs 2". "$" counts anywhere ("US$600" too).
 # Group 1 is the currency marker, group 2 the number.
-_AMOUNT = re.compile(r"(₹|\$|(?<![A-Za-z])(?:Rs\.?|INR|USD))\s?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
-_CURRENCY_OF_MARKER = {"₹": "INR", "rs": "INR", "rs.": "INR", "inr": "INR", "$": "USD", "usd": "USD"}
+_AMOUNT = re.compile(r"(₹|\$|€|£|(?<![A-Za-z])(?:Rs\.?|INR|USD|EUR|GBP|AED|CAD|AUD|SGD))\s?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
+# The same written after the number: "600 dollars", "5€", "999 INR". Group 1 is the number, group 2 the currency.
+_AMOUNT_AFTER = re.compile(r"(?<![\w.,])(\d[\d,]*(?:\.\d+)?)\s?(€|£|₹|(?:rupees?|dollars?|euros?|INR|USD|EUR|GBP|AED|CAD|AUD|SGD)(?![A-Za-z]))", re.IGNORECASE)
+_CURRENCY_OF_MARKER = {
+    "₹": "INR", "rs": "INR", "rs.": "INR", "inr": "INR", "rupee": "INR", "rupees": "INR", "$": "USD", "usd": "USD", "dollar": "USD",
+    "dollars": "USD", "€": "EUR", "eur": "EUR", "euro": "EUR", "euros": "EUR", "£": "GBP", "gbp": "GBP", "aed": "AED", "cad": "CAD",
+    "aud": "AUD", "sgd": "SGD",
+}
+# A number the CUSTOMER typed may be repeated only when the sentence is about their budget or denies it, never to state a price.
+_BUDGET_TALK = re.compile(
+    r"\b(?:under|below|within|budget|less|more|over|above|around|upto|up to|between|range|max(?:imum)?|min(?:imum)?|not|no|cannot|"
+    r"can't|don't|unable|kam|tak|andar|neeche|upar|nahi|nahin)\b|n't\b",
+    re.IGNORECASE,
+)
 _URL = re.compile(r"https?://[^\s)>\]\"']+")
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
@@ -54,15 +66,22 @@ def normalise_amount(raw: str) -> str:
     return cleaned
 
 
+def _money(text: str) -> list[tuple[str, str]]:
+    """(currency marker, number) for every amount of money written in the text."""
+    before = _AMOUNT.findall(text)
+    rest = _AMOUNT.sub(" ", text)  # so "₹5 USD" is not counted twice
+    return [*before, *((marker, number) for number, marker in _AMOUNT_AFTER.findall(rest))]
+
+
 def amounts_in(text: str) -> set[str]:
-    return {normalise_amount(number) for _, number in _AMOUNT.findall(text)}
+    return {normalise_amount(number) for _, number in _money(text)}
 
 
 def priced_amounts_in(text: str) -> set[tuple[str, str]]:
     """Each amount with its currency: ('INR', '1499') for '₹1,499', ('USD', '600') for '$600'."""
     return {
         (_CURRENCY_OF_MARKER[marker.lower()], normalise_amount(number))
-        for marker, number in _AMOUNT.findall(text)
+        for marker, number in _money(text)
     }
 
 
@@ -91,7 +110,15 @@ def check_grounding(
     known_text = " ".join([tool_results, *earlier_answers])
     known_prices = priced_amounts_in(known_text)
     known_numbers = {number for _, number in known_prices}
-    allowed_numbers = amounts_in(known_text) | numbers_in(" ".join(customer_messages))
+    known_amounts = amounts_in(known_text)
+    customer_numbers = numbers_in(" ".join(customer_messages))
+    # A customer's own number counts only in a sentence about their budget (or refusing it): "it costs ₹1" is not confirmed
+    # just because the customer typed 1.
+    stated_as_price: set[str] = set()
+    for sentence in re.split(r"(?<=[.!?।])\s+|\n", answer):
+        if not _BUDGET_TALK.search(sentence):
+            stated_as_price |= amounts_in(sentence)
+    allowed_numbers = known_amounts | (customer_numbers - stated_as_price)
 
     violations: list[Violation] = []
     shown = priced_amounts_in(answer)
@@ -108,8 +135,10 @@ def check_grounding(
                 Violation("currency", f"{number} is shown in {currency} but the tool results give it in {', '.join(known)}")
             )
 
-    known_for_links = known_text.replace("\\/", "/")
+    # Tool results are JSON: undo its escapes, then compare WHOLE addresses (a shortened one can be another website).
+    readable = known_text.replace("\\/", "/").replace("\\n", " ").replace("\\r", " ").replace("\\t", " ")
+    known_links = {link.rstrip("/*_\\") for link in urls_in(readable)}
     for url in dict.fromkeys(urls_in(answer)):  # each address once, in order
-        if url not in known_for_links:
+        if url.rstrip("/*_\\") not in known_links:
             violations.append(Violation("link", f"the link {url} does not appear in any tool result"))
     return violations

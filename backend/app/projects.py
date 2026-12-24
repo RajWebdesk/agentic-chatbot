@@ -11,11 +11,13 @@ import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import rls
+from app.config import settings
+from app.limits import lock_until_commit
 from app.models import Project, ProjectMember, ProjectOrigin, ProjectSettings, new_widget_id
 
 # The settings columns a caller may change (project_id and updated_at are never taken from a caller).
@@ -70,18 +72,28 @@ def normalize_origin(raw: str) -> str:
     return f"{parts.scheme.lower()}://{host_text.lower()}{shown_port}"
 
 
-def create_project(db: Session, name: str, **settings_values: object) -> Project:
+def create_project(db: Session, name: str, *, created_by: uuid.UUID | None = None, **settings_values: object) -> Project:
     """A new active project with a fresh widget id and a settings row (empty unless values are given)."""
     unknown = set(settings_values) - set(SETTINGS_FIELDS)
     if unknown:
         raise ProjectError("unknown_setting", f"Unknown setting: {sorted(unknown)[0]}")
-    project = Project(id=uuid.uuid4(), name=name)
+    project = Project(id=uuid.uuid4(), name=name, created_by=created_by)
     rls.use(db, project_id=project.id)  # the new rows are written inside the new project
     db.add(project)
     db.flush()  # gives the project its id and widget id
     db.add(ProjectSettings(project_id=project.id, **settings_values))
     db.flush()
     return project
+
+
+def check_project_allowance(db: Session, user_id: uuid.UUID) -> None:
+    """Raise if this account has created as many projects as it may. Call in the transaction that creates the project."""
+    if not (limit := settings.limit_projects_per_account):
+        return
+    lock_until_commit(db, f"account:{user_id}")  # two requests at once cannot both take the last place
+    # A database function, because the application role cannot see projects the person has since left.
+    if db.scalar(text("SELECT app_projects_created_by(:creator)"), {"creator": user_id}) >= limit:
+        raise ProjectError("project_limit", f"One account can create at most {limit} project{'s' if limit != 1 else ''}.")
 
 
 def get_project(db: Session, project_id: uuid.UUID) -> Project | None:
@@ -152,18 +164,18 @@ def list_origins(db: Session, project_id: uuid.UUID) -> list[ProjectOrigin]:
 
 
 def add_origin(db: Session, project_id: uuid.UUID, raw_origin: str) -> ProjectOrigin:
-    """Allow a website for this project. One website can belong to ONE project only (refused with `origin_taken`)."""
+    """Allow a website for this project. Another project may list the same one (the widget id tells them apart); listing
+    it twice here is refused with `origin_taken`."""
     origin = normalize_origin(raw_origin)
-    existing = db.scalar(select(ProjectOrigin).where(ProjectOrigin.origin == origin))
+    existing = db.scalar(select(ProjectOrigin).where(ProjectOrigin.project_id == project_id, ProjectOrigin.origin == origin))
     if existing is not None:
-        # Same answer whether it is this project or another: we never say which project owns a website.
-        raise ProjectError("origin_taken", "That website is already in use.")
+        raise ProjectError("origin_taken", "That website is already on the list.")
     row = ProjectOrigin(project_id=project_id, origin=origin)
     db.add(row)
     try:
         db.flush()
     except IntegrityError as exc:  # two requests at the same moment: the unique rule in the database decides
-        raise ProjectError("origin_taken", "That website is already in use.") from exc
+        raise ProjectError("origin_taken", "That website is already on the list.") from exc
     return row
 
 

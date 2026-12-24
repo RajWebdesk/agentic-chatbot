@@ -30,6 +30,7 @@ Required by Plan V2 (task 6.16). Facts here were generated from the real models 
 | `knowledge_documents` | Uploaded files: cleaned `filename`, `title`, `kind` (`txt`, `pdf`, `docx`), `size_bytes`, `content_sha256`, `status` (`processing`, `ready`, `failed`), `error_code`, `error_message`, `chunk_count`, `embedding_model`, `storage_key` | yes |
 | `knowledge_chunks` | The searchable pieces of a document: `document_id`, `project_id`, `chunk_index`, `heading`, `content`, **`embedding vector(768)`**, `embedding_model` | yes |
 | `usage_records` | What each assistant reply used (one row per reply, numbers only): `provider`, `model`, `model_calls`, `input_tokens`, `output_tokens`, `tool_calls`, `latency_ms`, `guard` (what the response check did), `estimated_cost_micros` (empty unless prices are configured) | yes |
+| `chat_attempts` | One row per chat message let through to the AI: `session_id`, `project_id`, `created_at`, never text. The rate limits count these; the clean-up removes them after 2 days | yes |
 | `connection_test` | A leftover table from Phase 1 that proves the database works | no |
 
 Not stored on purpose: store tokens in plain text, API keys, passwords, uploaded file contents as database
@@ -82,6 +83,7 @@ the composite foreign keys, project filters in every query (including the knowle
 | 0006 | `usage_records` (applied 2026-12-03 with the owner's approval) |
 | 0007 | `projects` + `public_widget_id`, `status`, `updated_at`; new `project_settings`, `project_origins` (origin unique across all projects), `project_members` (applied 2026-12-07 with the owner's approval; design in `PHASE6_DESIGN.md`) |
 | 0008 | new `visitor_sessions`; `conversations.session_id` (nullable) with composite foreign key (session_id, project_id) (applied 2026-12-07 with the owner's approval) |
+| 0020 | new `chat_attempts`; a website address is unique per project (no longer across all); `projects.created_by` (filled with each project's first owner); functions `app_projects_created_by` and `app_account_ai_tokens` (applied 2026-12-24 with the owner's approval) |
 
 Apply with `docker compose run --rm backend python -m alembic upgrade head`. A new migration is always shown to the
 owner before it is applied (working agreement).

@@ -14,6 +14,7 @@ from app.config import settings
 engine = create_engine(
     settings.database_url,
     pool_pre_ping=True,
+    hide_parameters=True,  # a database error must not write customer messages or contact details into the logs
     connect_args={"connect_timeout": 5},
 )
 

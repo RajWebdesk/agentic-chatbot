@@ -2,12 +2,13 @@
 
 import uuid
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app import rls
 from app.access import AccessError, Permission, authorize
 from app.auth import SIGN_IN_AGAIN, AuthError, user_for_claims, verify_token
+from app.client_address import is_direct_local_request
 from app.config import settings
 from app.db import get_db
 from app.invites import accept_invites
@@ -44,6 +45,7 @@ def get_project_context(
 
 
 def get_current_user_id(
+    request: Request,
     authorization: str | None = Header(default=None),
     x_dev_user_id: str | None = Header(default=None),
     db: Session = Depends(get_db),
@@ -51,8 +53,9 @@ def get_current_user_id(
     """Who is calling a management (dashboard) endpoint (Phase 7, D-082).
 
     Normal path: `Authorization: Bearer <Clerk session token>`, verified by `app/auth.py`; the answer is OUR user id.
-    Development only: the `X-Dev-User-Id` header (a UUID) names the caller without any login, so the role checks can be
-    tested without Clerk. That header is NOT security and is ignored (401) when ENVIRONMENT is not "development".
+    Tests only: the `X-Dev-User-Id` header (a UUID) names the caller without any login, so the role checks can be
+    tested without Clerk. That header is NOT security: it is ignored (401) unless ENVIRONMENT is "development", the
+    ALLOW_DEV_USER_HEADER setting is on AND the request came straight from this computer (never through a tunnel).
     A request that carries a bearer token never falls back to the development header.
     """
     if authorization:
@@ -68,7 +71,7 @@ def get_current_user_id(
             return user.id
         except AuthError as exc:
             raise HTTPException(status_code=exc.status, detail=exc.message) from exc
-    if x_dev_user_id and settings.environment == "development":
+    if x_dev_user_id and settings.environment == "development" and settings.allow_dev_user_header and is_direct_local_request(request):
         try:
             dev_user = uuid.UUID(x_dev_user_id)
             rls.use(db, user_id=dev_user)

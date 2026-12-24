@@ -1,7 +1,7 @@
 """Cross-origin access for the chat widget (Phase 8, task 8.2; decision D-083).
 
 The widget runs on a customer's website, which is a different origin from this API, so the browser asks permission first
-(CORS). The three public chat paths answer "yes" to any website. That is safe because CORS is not what protects them:
+(CORS). The public chat paths answer "yes" to any website. That is safe because CORS is not what protects them:
 
   * `POST /api/session` checks the project's own allowed-websites list itself (`app/sessions.py`, D-073);
   * `/api/chat` and `/api/conversations/...` need the signed session token, sent in a header the page must hold;
@@ -13,7 +13,7 @@ A pure ASGI middleware, placed outermost, so a preflight never reaches the rest 
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-PUBLIC_PATHS = ("/api/session", "/api/chat")
+PUBLIC_PATHS = ("/api/session", "/api/chat", "/api/widget-config")
 PUBLIC_PREFIXES = ("/api/conversations/", "/api/actions/")
 ALLOWED_METHODS = "GET, POST, OPTIONS"
 ALLOWED_HEADERS = "Content-Type, X-Widget-Id, X-Session-Token"

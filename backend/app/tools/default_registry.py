@@ -170,6 +170,7 @@ def build_default_registry() -> ToolRegistry:
             ),
             args_model=ChangeCartArgs,
             handler=commerce_tools.change_cart,
+            changes_state=True,
         )
     )
     return registry

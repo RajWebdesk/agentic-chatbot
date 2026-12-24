@@ -54,8 +54,11 @@ class AttemptLog:
     def __init__(self, scope: Callable[[], AbstractContextManager[Session]] = _default_scope) -> None:
         self._scope = scope
 
-    def check_budget(self, project_id: uuid.UUID, session_id: uuid.UUID) -> None:
-        """Raise OrderLookupLimitedError if this visitor or this project has tried too much in the last hour."""
+    def reserve(self, project_id: uuid.UUID, session_id: uuid.UUID, order_number: str) -> int:
+        """Write this try down BEFORE the store is asked, or raise OrderLookupLimitedError. Returns the try's id.
+
+        Counting and writing happen under one database lock, so tries sent at the same moment cannot all slip under the limit.
+        A try counts as failed until `settle` says otherwise."""
         since = datetime.now(timezone.utc) - timedelta(hours=1)
 
         def count(db: Session, *, failed_only: bool, session_only: bool) -> int:
@@ -69,19 +72,30 @@ class AttemptLog:
             return db.scalar(query) or 0
 
         with self._scope() as db:
-
             rls.use(db, project_id=project_id)
+            db.execute(select(func.pg_advisory_xact_lock(func.hashtext(str(project_id)))))
             if (limit := settings.limit_order_failures_per_session_hour) and count(db, failed_only=True, session_only=True) >= limit:
                 raise OrderLookupLimitedError(TOO_MANY)
             if (limit := settings.limit_order_attempts_per_session_hour) and count(db, failed_only=False, session_only=True) >= limit:
                 raise OrderLookupLimitedError(TOO_MANY)
             if (limit := settings.limit_order_failures_per_project_hour) and count(db, failed_only=True, session_only=False) >= limit:
                 raise OrderLookupLimitedError(TOO_MANY)
+            row = OrderLookupAttempt(project_id=project_id, session_id=session_id, order_hash=order_hash(project_id, order_number), ok=False)
+            db.add(row)
+            db.flush()
+            return row.id
 
-    def record(self, project_id: uuid.UUID, session_id: uuid.UUID, order_number: str, ok: bool) -> None:
+    def settle(self, project_id: uuid.UUID, attempt_id: int, ok: bool | None) -> None:
+        """Record how the try ended. None (the store could not be asked) removes it: it says nothing about the customer."""
         with self._scope() as db:
             rls.use(db, project_id=project_id)
-            db.add(OrderLookupAttempt(project_id=project_id, session_id=session_id, order_hash=order_hash(project_id, order_number), ok=ok))
+            row = db.get(OrderLookupAttempt, attempt_id)
+            if row is None:
+                return
+            if ok is None:
+                db.delete(row)
+            else:
+                row.ok = ok
             db.flush()
 
 

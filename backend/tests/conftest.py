@@ -20,11 +20,12 @@ os.environ["TOKEN_ENCRYPTION_KEY"] = ""  # tests make their own throwaway keys
 os.environ["COMMERCE_USE_REAL_STORE"] = "false"  # tests never use a real store connection
 os.environ["KNOWLEDGE_USE_UPLOADED_DOCUMENTS"] = "false"  # tests never depend on documents in your development database
 os.environ["ENVIRONMENT"] = "development"
+os.environ["ALLOW_DEV_USER_HEADER"] = "true"  # many tests name the dashboard user with X-Dev-User-Id (off by default)
 os.environ["DATABASE_SET_ROLE"] = ""  # ordinary tests run as the owner login even when your .env makes development run as the limited role; test_row_level_security.py switches role itself
 os.environ["SESSION_SIGNING_KEY"] = "test-only-signing-key-0123456789abcdef0123456789abcdef"  # a throwaway key, never a real one
 os.environ["SESSION_LIFETIME_DAYS"] = "30"
 # Rate limits (D-084) are off for ordinary tests, which send many messages from one visitor; tests/test_rate_limits.py turns them on.
-for _name in ("MESSAGES_PER_SESSION_MINUTE", "MESSAGES_PER_SESSION_DAY", "MESSAGES_PER_PROJECT_DAY", "NEW_SESSIONS_PER_PROJECT_HOUR", "ORDER_FAILURES_PER_SESSION_HOUR", "ORDER_ATTEMPTS_PER_SESSION_HOUR", "ORDER_FAILURES_PER_PROJECT_HOUR", "SUPPORT_REQUESTS_PER_SESSION_HOUR", "NEW_SESSIONS_PER_ADDRESS_HOUR", "MESSAGES_PER_ADDRESS_DAY", "AI_TOKENS_PER_PROJECT_DAY", "AI_TOKENS_TOTAL_DAY", "AI_COST_MICROS_TOTAL_DAY"):
+for _name in ("MESSAGES_PER_SESSION_MINUTE", "MESSAGES_PER_SESSION_DAY", "MESSAGES_PER_PROJECT_DAY", "NEW_SESSIONS_PER_PROJECT_HOUR", "ORDER_FAILURES_PER_SESSION_HOUR", "ORDER_ATTEMPTS_PER_SESSION_HOUR", "ORDER_FAILURES_PER_PROJECT_HOUR", "SUPPORT_REQUESTS_PER_SESSION_HOUR", "NEW_SESSIONS_PER_ADDRESS_HOUR", "MESSAGES_PER_ADDRESS_DAY", "AI_TOKENS_PER_PROJECT_DAY", "AI_TOKENS_TOTAL_DAY", "AI_COST_MICROS_TOTAL_DAY", "PROJECTS_PER_ACCOUNT", "AI_TOKENS_PER_ACCOUNT_DAY"):
     os.environ["LIMIT_" + _name] = "0"
 
 import pytest  # noqa: E402  (after the environment lines on purpose)

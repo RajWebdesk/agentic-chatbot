@@ -30,6 +30,23 @@ def _parse(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
         return None
 
 
+_FORWARDING_HEADERS = ("x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip", "cf-connecting-ip", "cf-ray")
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]", "testserver"}
+
+
+def is_direct_local_request(request: Request) -> bool:
+    """True only for a call made straight to this computer: no tunnel or proxy marks, and a local Host name.
+
+    Used to fence off development-only shortcuts. A tunnel (cloudflared, ngrok) reaches the backend from this computer,
+    so the peer address proves nothing; the headers it adds and the public host name do.
+    """
+    if any(name in request.headers for name in _FORWARDING_HEADERS):
+        return False
+    host = request.headers.get("host", "").lower()
+    host = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+    return host in _LOCAL_HOSTS
+
+
 def client_address(request: Request) -> str | None:
     """The caller's address as text, or None if it cannot be known."""
     hops = settings.trusted_proxy_hops

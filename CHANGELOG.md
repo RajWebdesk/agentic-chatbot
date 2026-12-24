@@ -4,6 +4,22 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
+### Security (2026-12-24; D-095, second round; **migration 0020**)
+- A burst of messages can no longer pass the rate limit, and failed AI calls count (new table `chat_attempts`: ids and a time, no text).
+- Website addresses are no longer exclusive to one project, so nobody can block the real owner.
+- Per account: at most 3 projects and 5,000,000 AI tokens a day (`LIMIT_PROJECTS_PER_ACCOUNT`, `LIMIT_AI_TOKENS_PER_ACCOUNT_DAY`).
+- One slow store cannot tie up every tool worker; an unconfirmed cart change is reported as unknown.
+- Card numbers typed into the chat are removed. Names such as "Randi" are no longer masked; more abusive spellings are.
+- Outside development the backend requires `TRUSTED_PROXY_HOPS`. `data_retention purge --every-hours` for hosts without a scheduler.
+- Document search ignores pieces made with a different embedding model (upload documents again after changing AI provider).
+
+### Security (2026-12-24; D-094, `docs/SECURITY_TEST_REPORT.md`)
+- **Critical:** the development login header (`X-Dev-User-Id`) was accepted through a public tunnel. It is now off unless `ALLOW_DEV_USER_HEADER=true`, and only for direct calls from this computer.
+- Oversized requests are refused; stricter price and link checks; instructions are not echoed back; no quoted helpline numbers; one return request per order; order guessing and store changes hardened.
+
+### Fixed (2026-12-23; D-093)
+- The chat bubble now shows the assistant name and greeting saved in the dashboard (`GET /api/widget-config`, allowed websites only). `data-title` and `data-greeting` on the script tag still override them.
+
 ### Changed (2026-12-22; dashboard look)
 - New dashboard design (`app/dashboard/dashboard.css`): top bar, project cards, a side menu that shows one section at a time (kept in the address, for example `#store`), cards, consistent buttons and forms, usage number tiles, chat bubbles in conversations, light and dark. Rename, suspend and widget id moved to "Manage project". No backend or API change.
 

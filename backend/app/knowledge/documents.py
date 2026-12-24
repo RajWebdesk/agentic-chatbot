@@ -159,7 +159,8 @@ def _extract_docx(data: bytes) -> str:
                 xml_bytes = part.read(_MAX_DOCX_XML_BYTES + 1)
         if len(xml_bytes) > _MAX_DOCX_XML_BYTES:
             raise DocumentError("too_long", "The file has too much text.")
-        if b"<!DOCTYPE" in xml_bytes or b"<!ENTITY" in xml_bytes:
+        # Word writes UTF-8. A zero byte means another encoding, where the next two checks would see nothing.
+        if b"\x00" in xml_bytes or b"<!DOCTYPE" in xml_bytes or b"<!ENTITY" in xml_bytes:
             raise DocumentError("unreadable", "This Word file could not be read.")
         root = ET.fromstring(xml_bytes)
     except DocumentError:

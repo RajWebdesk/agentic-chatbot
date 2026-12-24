@@ -41,8 +41,8 @@ export default function WidgetSnippet({ widgetId }: { widgetId: string }) {
       </div>
       <p>
         <small>
-          Optional settings on the same tag: <code>data-title</code>, <code>data-color</code> (like #1a56db) and{" "}
-          <code>data-greeting</code>. In production, the script and API addresses above must be the public https addresses.
+          The chat title and greeting come from Settings. Optional on the same tag: <code>data-color</code> (like #1a56db), and{" "}
+          <code>data-title</code> or <code>data-greeting</code> to override Settings. In production, the script and API addresses above must be the public https addresses.
         </small>
       </p>
     </>

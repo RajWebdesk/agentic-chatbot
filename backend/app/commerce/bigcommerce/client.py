@@ -61,7 +61,7 @@ class BigCommerceClient:
         url = self._base + path.lstrip("/")
         for attempt in (1, 2):
             status, raw, wait = self._send(method, url, headers, payload, params)
-            if status in _RETRY_STATUSES and attempt == 1:
+            if status in _RETRY_STATUSES and attempt == 1 and method == "GET":  # a change is never sent twice
                 delay = min(wait if wait is not None else 0.5, _MAX_RETRY_WAIT_SECONDS)
                 logger.warning("BigCommerce answered %s; retrying once after %.1fs", status, delay)
                 self._sleep(delay)
@@ -92,11 +92,14 @@ class BigCommerceClient:
         )
         limit = settings.shopify_max_response_bytes
         try:
+            deadline = time.monotonic() + settings.store_total_timeout_seconds
             with self._http.stream(
                 method, url, params=params, content=payload, headers=headers, timeout=timeout, follow_redirects=False
             ) as response:
                 received = bytearray()
                 for chunk in response.iter_bytes():
+                    if time.monotonic() > deadline:
+                        raise StoreUnavailableError("The store did not answer in time.")
                     received += chunk
                     if len(received) > limit:
                         raise StoreUnavailableError("The store's answer was too large.")

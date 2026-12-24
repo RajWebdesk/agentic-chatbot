@@ -100,7 +100,8 @@ class ShopifyStorefrontClient:
 
         for attempt in (1, 2):
             status, body, retry_after = self._post(payload, headers)
-            if status in _RETRY_STATUSES and attempt == 1:
+            # A change (mutation) is never sent twice: the store may have applied it before failing to answer.
+            if status in _RETRY_STATUSES and attempt == 1 and not graphql.lstrip().startswith("mutation"):
                 wait = min(retry_after if retry_after is not None else 0.5, _MAX_RETRY_WAIT_SECONDS)
                 logger.warning("Shopify answered %s; retrying once after %.1fs", status, wait)
                 self._sleep(wait)
@@ -158,11 +159,15 @@ class ShopifyStorefrontClient:
         )
         limit = settings.shopify_max_response_bytes
         try:
+            deadline = time.monotonic() + settings.store_total_timeout_seconds
             with self._http.stream(
                 "POST", self._url, content=payload, headers=headers, timeout=timeout, follow_redirects=False
             ) as response:
                 received = bytearray()
                 for chunk in response.iter_bytes():
+                    if time.monotonic() > deadline:
+                        logger.warning("Shopify answered too slowly (shop %s)", self._domain)
+                        raise StoreUnavailableError("The store did not answer in time.")
                     received += chunk
                     if len(received) > limit:
                         logger.error("Shopify answer exceeded %d bytes; refused", limit)

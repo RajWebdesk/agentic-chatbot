@@ -79,9 +79,12 @@ class Project(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # The `users.id` of whoever created it (empty for projects made by an operator script), for the limits per account.
+    created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
 
     __table_args__ = (
         CheckConstraint("status IN ('active', 'suspended')", name="ck_projects_status"),
+        Index("ix_projects_created_by", "created_by"),
     )
 
 
@@ -124,7 +127,8 @@ class ProjectSettings(Base):
 class ProjectOrigin(Base):
     """A website allowed to use a project's widget (Phase 6, task 6.5).
 
-    `origin` is unique across ALL projects, so one website can never map to two projects.
+    Unique inside one project only: a widget is found by its widget id AND the website, so two projects may list the
+    same website and nobody can reserve someone else's.
     Stored in normal form: lower-case scheme, host and optional port, no path.
     """
 
@@ -132,12 +136,13 @@ class ProjectOrigin(Base):
     __table_args__ = (
         CheckConstraint(r"origin ~ '^https?://[^/\s]+$'", name="ck_project_origins_form"),
         CheckConstraint("origin = lower(origin)", name="ck_project_origins_lowercase"),
+        UniqueConstraint("project_id", "origin", name="uq_project_origins_project_origin"),
         Index("ix_project_origins_project", "project_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=False), primary_key=True)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
-    origin: Mapped[str] = mapped_column(String(300), unique=True)
+    origin: Mapped[str] = mapped_column(String(300))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -418,6 +423,28 @@ class OrderLookupAttempt(Base):
     session_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     order_hash: Mapped[str] = mapped_column(String(64))
     ok: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ChatAttempt(Base):
+    """One chat message that was let through to the AI: ids and a time, never text. The rate limits count these
+    (app/limits.py), and they are written before the AI is asked."""
+
+    __tablename__ = "chat_attempts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["session_id", "project_id"],
+            ["visitor_sessions.id", "visitor_sessions.project_id"],
+            name="fk_chat_attempts_session_project",
+            ondelete="CASCADE",
+        ),
+        Index("ix_chat_attempts_project", "project_id", "created_at"),
+        Index("ix_chat_attempts_session", "session_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=False), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    session_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

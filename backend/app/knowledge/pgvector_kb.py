@@ -29,14 +29,15 @@ logger = logging.getLogger(__name__)
 _MAX_LIMIT = 20
 
 # `<=>` is pgvector's cosine distance (0 = same direction, 2 = opposite); 1 - distance is the
-# similarity. Only 'ready' documents are searched.
+# similarity. Only 'ready' documents are searched, and only pieces made with the SAME embedding model as the question:
+# numbers from two models cannot be compared (after changing provider, documents must be uploaded again).
 _SEARCH_SQL = text(
     """
     SELECT d.title AS title, c.heading AS heading, c.content AS content,
            1 - (c.embedding <=> CAST(:query AS vector)) AS similarity
     FROM knowledge_chunks c
     JOIN knowledge_documents d ON d.id = c.document_id AND d.project_id = c.project_id
-    WHERE c.project_id = :project_id AND d.status = 'ready'
+    WHERE c.project_id = :project_id AND d.status = 'ready' AND c.embedding_model = :model
     ORDER BY c.embedding <=> CAST(:query AS vector), c.id
     LIMIT :limit
     """
@@ -78,7 +79,7 @@ class PgVectorKnowledgeBase:
         with (self._session_factory or SessionLocal)() as db:
             rls.use(db, project_id=self._project_id)
             rows = db.execute(
-                _SEARCH_SQL, {"query": query, "project_id": self._project_id, "limit": count}
+                _SEARCH_SQL, {"query": query, "project_id": self._project_id, "limit": count, "model": self._embedder.model}
             ).all()
         snippets = [
             KnowledgeSnippet(source_title=source_label(row.title, row.heading), text=row.content)

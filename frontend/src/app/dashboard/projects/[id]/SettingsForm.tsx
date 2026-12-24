@@ -13,8 +13,8 @@ type Field = {
 
 const FIELDS: Field[] = [
   { key: "business_name", label: "Business name", hint: "Used by the assistant when it talks about your shop.", kind: "text" },
-  { key: "chatbot_name", label: "Assistant name", hint: "What the assistant calls itself.", kind: "text" },
-  { key: "greeting", label: "Greeting", hint: "Shown by the chat widget (the widget arrives in a later phase).", kind: "text" },
+  { key: "chatbot_name", label: "Assistant name", hint: "What the assistant calls itself. Also the title of the chat window.", kind: "text" },
+  { key: "greeting", label: "Greeting", hint: "The first message visitors see in the chat window.", kind: "text" },
   { key: "support_email", label: "Support email", hint: "Where customers are sent for help the assistant cannot give.", kind: "text" },
   { key: "project_instructions", label: "Store notes", hint: "Extra notes for the assistant (up to 2000 characters). They never override the platform's safety rules.", kind: "textarea" },
   { key: "ai_temperature", label: "Temperature (0 to 2)", hint: "Lower is steadier. Empty uses the platform default.", kind: "number", step: "0.1" },

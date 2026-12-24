@@ -58,6 +58,7 @@ from app.project_schemas import (
 from app.projects import (
     ProjectError,
     add_origin,
+    check_project_allowance,
     create_project,
     get_settings,
     list_origins,
@@ -70,7 +71,7 @@ from app.projects import (
 
 router = APIRouter(prefix="/api/projects")
 
-_STATUS_FOR_CODE = {"origin_taken": 409}
+_STATUS_FOR_CODE = {"origin_taken": 409, "project_limit": 403}
 
 
 def _problem(error: ProjectError) -> HTTPException:
@@ -107,7 +108,8 @@ def _allowed(db: Session, project_id: uuid.UUID, user_id: uuid.UUID, permission:
 def create(body: ProjectCreate, db: Session = Depends(get_db), user_id: uuid.UUID = Depends(get_current_user_id)) -> ProjectDetail:
     values = body.settings.model_dump(exclude_unset=True) if body.settings else {}
     try:
-        project = create_project(db, body.name, **values)
+        check_project_allowance(db, user_id)
+        project = create_project(db, body.name, created_by=user_id, **values)
     except ProjectError as exc:
         raise _problem(exc) from exc
     grant_role(db, project.id, user_id, "owner")  # whoever creates a project owns it

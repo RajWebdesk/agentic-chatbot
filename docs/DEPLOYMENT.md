@@ -50,6 +50,18 @@ Backend: `backend/.env.production.example` lists every setting with its safe val
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY` | that environment's Clerk keys |
 | `NEXT_PUBLIC_CLERK_SIGN_IN_URL` etc. | as in `frontend/.env.example` |
 
+`TRUSTED_PROXY_HOPS` must be the number of proxies in front of the backend (1 on most platforms); the backend refuses to start
+with 0, because every visitor would then share one address limit.
+
+### Changing to a paid GPT model
+
+1. Set `AI_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL`, and the two `AI_*_PRICE_PER_MILLION_TOKENS` settings so that
+   `LIMIT_AI_COST_MICROS_TOTAL_DAY` can cap spending in money.
+2. Upload every knowledge document again: pieces made with the Gemini embedding model are no longer searched.
+3. Measure `KNOWLEDGE_MIN_SIMILARITY` again on real questions. 0.60 was measured with Gemini and scores are not comparable
+   between models; keeping it may hide every document.
+4. Run the evaluation (`backend/evals/run_eval.py`) before customers see it.
+
 In Clerk: add the `email` and `email_verified` claims to the session token, set the allowed origins to the dashboard's address, and
 set the backend's `CLERK_ISSUER` and `CLERK_AUTHORIZED_PARTIES` to match.
 
@@ -77,6 +89,9 @@ Automatic daily backups on the provider; a restore into a scratch database, time
 | Job | Command (owner login) | How often |
 |---|---|---|
 | Retention clean-up | `python -m scripts.data_retention purge` | daily |
+
+Where the host has no scheduler, run one extra worker from the same image, with the owner login:
+`python -m scripts.data_retention purge --every-hours 24`.
 
 ## 8. Before the first real customer
 

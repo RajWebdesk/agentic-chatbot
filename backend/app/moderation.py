@@ -49,6 +49,11 @@ _ABUSE = re.compile(
 )
 
 
+# Words that are also people's names are left alone when written as a name ("Randi"); "randi" and "RANDI" are hidden.
+# The AI's abuse mark still covers an insult that happens to be capitalised.
+_NAMES = frozenset(WORDS["names"])
+
+
 def mask_abuse(text: str) -> str:
     """The text with every listed abusive word replaced by `****`."""
-    return _ABUSE.sub(MASK, text)
+    return _ABUSE.sub(lambda found: found.group() if found.group() in _NAMES else MASK, text)

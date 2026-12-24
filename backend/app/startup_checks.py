@@ -101,9 +101,14 @@ def settings_problems(settings: Settings, environ: Mapping[str, str] | None = No
         "limit_order_failures_per_project_hour", "limit_support_requests_per_session_hour",
         "limit_new_sessions_per_address_hour", "limit_messages_per_address_day",
         "limit_ai_tokens_per_project_day", "limit_ai_tokens_total_day",
+        "limit_projects_per_account", "limit_ai_tokens_per_account_day",
     ):
         if getattr(settings, name) == 0:
             problems.append(f"{name.upper()} is 0 (switched off): the limit protects cost and customers.")
+
+    # --- the visitor's address: outside development the platform's proxy is the public door
+    if settings.trusted_proxy_hops < 1:
+        problems.append("TRUSTED_PROXY_HOPS is 0: behind the hosting proxy every visitor would look like one address and share its limits (set the number of proxies, usually 1).")
 
     # --- uploaded files must live on durable storage
     if not settings.knowledge_storage_is_durable:

@@ -14,7 +14,7 @@ from app.config import settings
 from app.db import engine, get_db
 from app.limits import BUSY_TODAY, SLOW_DOWN
 from app.main import app
-from app.models import Conversation, Message, VisitorSession
+from app.models import ChatAttempt, Conversation, Message, VisitorSession
 from app.projects import add_origin, create_project
 from app.sessions import create_session
 
@@ -57,6 +57,7 @@ def add_old_messages(db, project_id, session_id, count, age: timedelta):
     when = datetime.now(timezone.utc) - age
     for _ in range(count):
         db.add(Message(conversation_id=conversation.id, project_id=project_id, role="user", content="hi", created_at=when))
+        db.add(ChatAttempt(project_id=project_id, session_id=session_id, created_at=when))  # what the limits count
     db.commit()
 
 
@@ -124,7 +125,7 @@ def test_a_project_cannot_open_sessions_without_end(client, db, monkeypatch):
     project = create_project(db, "Session Shop")
     add_origin(db, project.id, SHOP)
     other = create_project(db, "Other Shop")
-    add_origin(db, other.id, "https://other-limit-shop.example.test")  # a website belongs to one project only
+    add_origin(db, other.id, "https://other-limit-shop.example.test")
     db.commit()
     headers = {"X-Widget-Id": project.public_widget_id, "Origin": SHOP}
     for _ in range(3):
@@ -237,3 +238,21 @@ def test_the_total_function_returns_only_totals_and_only_the_app_role_may_run_it
     db.execute(text("SET LOCAL ROLE chatbot_app"))
     assert db.execute(text("SELECT count(*) FROM usage_records")).scalar_one() == 0  # no project context: the table shows nothing
     assert db.execute(text("SELECT tokens FROM app_ai_usage_since(now() - interval '1 day')")).scalar_one() >= 777  # but the total counts all
+
+
+# ---------------------------------------------------------------- per account (security report R2)
+
+
+@pytest.mark.no_auto_session
+def test_an_account_over_its_daily_ai_budget_is_stopped_in_all_its_projects_only(client, db, monkeypatch):
+    monkeypatch.setattr(settings, "limit_ai_tokens_per_account_day", 1000)
+    account, other_account = uuid.uuid4(), uuid.uuid4()
+    first = create_project(db, "Account Shop 1", created_by=account)
+    second = create_project(db, "Account Shop 2", created_by=account)
+    stranger = create_project(db, "Stranger Shop", created_by=other_account)
+    nobody = create_project(db, "Operator Shop")  # made by a script: no account, so no account budget
+    add_usage(db, first.id, 1000)
+    add_usage(db, nobody.id, 5000)
+    for project, expected in ((second, 429), (stranger, 200), (nobody, 200)):
+        _, headers = visitor(db, project.id)
+        assert say(client, headers).status_code == expected, project.name

@@ -130,6 +130,13 @@ def open_session(db: Session, widget_id: str | None, origin_header: str | None, 
     An unknown widget id and a website that is not allowed get the SAME answer, so neither can be probed.
     """
     _signing_key()  # refuse early, before anything is written, when sessions cannot be signed
+    project, origin = find_widget_project(db, widget_id, origin_header)
+    check_session_allowed(db, project.id, client_hash)  # 429 when this project, or this address, opens sessions too fast (D-084)
+    return create_session(db, project.id, origin, client_hash)
+
+
+def find_widget_project(db: Session, widget_id: str | None, origin_header: str | None) -> tuple[Project, str]:
+    """The active project behind a widget id, only when the request comes from one of its allowed websites."""
     if not widget_id or len(widget_id) > 64 or not origin_header:
         raise NOT_ALLOWED
     rls.use(db, widget_id=widget_id)  # lets the database show the ONE project this widget id names
@@ -149,8 +156,7 @@ def open_session(db: Session, widget_id: str | None, origin_header: str | None, 
         raise NOT_ALLOWED
     if project.status != "active":
         raise UNAVAILABLE
-    check_session_allowed(db, project.id, client_hash)  # 429 when this project, or this address, opens sessions too fast (D-084)
-    return create_session(db, project.id, origin, client_hash)
+    return project, origin
 
 
 def resolve_session(db: Session, token: str | None) -> ResolvedSession:

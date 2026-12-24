@@ -14,7 +14,9 @@ what went wrong in safe words so it can correct itself or explain honestly to th
 
 import json
 import logging
+import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass
@@ -38,8 +40,36 @@ from app.tools.schemas import ErrorCode, ToolResult
 
 logger = logging.getLogger(__name__)
 
-# A fixed number of worker threads bounds how many tools run at once.
-_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="tool")
+# A fixed number of worker threads bounds how many tools run at once. Each project may hold only a few of them
+# (TOOL_MAX_CONCURRENT_PER_PROJECT), so a store that answers very slowly slows down its own project and no other.
+_POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix="tool")
+_SLOTS = threading.Condition()
+_IN_USE: dict[uuid.UUID, int] = {}
+_MAX_SLOT_WAIT_SECONDS = 2.0
+
+_UNCONFIRMED = (
+    "The store did not confirm the change: it may or may not have been made. Do not repeat it. Check the cart first, "
+    "and tell the customer it is not confirmed and to look at their cart."
+)
+
+
+def _take_slot(project_id: uuid.UUID, wait_seconds: float) -> bool:
+    limit = settings.tool_max_concurrent_per_project
+    with _SLOTS:
+        if limit and not _SLOTS.wait_for(lambda: _IN_USE.get(project_id, 0) < limit, timeout=wait_seconds):
+            return False
+        _IN_USE[project_id] = _IN_USE.get(project_id, 0) + 1
+        return True
+
+
+def _free_slot(project_id: uuid.UUID) -> None:
+    with _SLOTS:
+        left = _IN_USE.get(project_id, 1) - 1
+        if left > 0:
+            _IN_USE[project_id] = left
+        else:
+            _IN_USE.pop(project_id, None)
+        _SLOTS.notify_all()
 
 _MAX_RECORDED_NAME_CHARS = 100
 _MAX_RECORDED_RAW_ARGUMENT_CHARS = 2000
@@ -144,13 +174,20 @@ def execute_tool(
     except ValidationError as error:
         return finish(ToolResult.failure(ErrorCode.INVALID_ARGUMENTS, _describe_validation_error(error)))
 
-    # Gate 4: run, with a time limit.
+    # Gate 4: run, with a time limit and only when this project has a free worker.
+    limit_seconds = timeout_seconds or settings.tool_timeout_seconds
+    project_id = context.project_id
+    if not _take_slot(project_id, min(limit_seconds, _MAX_SLOT_WAIT_SECONDS)):
+        return finish(ToolResult.failure(ErrorCode.UNAVAILABLE, "The store is busy right now."))
     future = _POOL.submit(tool.handler, validated, context)
+    # The slot is given back when the tool really ends, so a tool left running after a time-out still counts.
+    future.add_done_callback(lambda _done: _free_slot(project_id))
     try:
-        data = future.result(timeout=timeout_seconds or settings.tool_timeout_seconds)
+        data = future.result(timeout=limit_seconds)
     except FutureTimeoutError:
-        future.cancel()  # stops it only if it has not started; a running tool is left to finish
-        return finish(ToolResult.failure(ErrorCode.TIMEOUT, "The lookup took too long."))
+        never_started = future.cancel()  # a running tool is left to finish
+        unknown = tool.changes_state and not never_started
+        return finish(ToolResult.failure(ErrorCode.TIMEOUT, _UNCONFIRMED if unknown else "The lookup took too long."))
     except OrderLookupLimitedError as error:
         return finish(ToolResult.failure(ErrorCode.RATE_LIMITED, str(error)))
     except ToolNotFoundError as error:
@@ -165,7 +202,9 @@ def execute_tool(
         )
     except StoreUnavailableError:
         return finish(
-            ToolResult.failure(ErrorCode.UNAVAILABLE, "The store could not be reached right now.")
+            ToolResult.failure(
+                ErrorCode.UNAVAILABLE, _UNCONFIRMED if tool.changes_state else "The store could not be reached right now."
+            )
         )
     except CommerceError:
         return finish(ToolResult.failure(ErrorCode.UNAVAILABLE, "The store could not answer right now."))

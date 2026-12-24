@@ -58,11 +58,11 @@ sections 4 and 11).
   browsers only: a non-browser client can send any `Origin`, so sessions are not an anti-abuse measure (rate limits
   come with the widget phase). Conversations made before sessions existed have no session and cannot be reached.
 - **Widget (since 2026-12-11, D-083):** the three public chat paths accept browser calls from any website; this is safe only because `/api/session` checks the project's allowed-websites list and the chat paths need the signed session token. No cookies or credentials are accepted cross-origin. The widget holds only the public widget id and the session token.
-- **Rate limits (since 2026-12-11, D-084):** per visitor and per project, from the database; 429 when exceeded. Not per IP address; a burst in flight at the same instant can pass.
+- **Rate limits (D-084, D-095):** per visitor, per project and per network address (keyed hash), counted from the database before the AI is asked, so a burst or a failing AI call cannot slip past; 429 when exceeded. Accounts are capped at 3 projects and a daily AI token budget.
 - **Roles (since 2026-12-09, D-076, D-080):** every project management endpoint checks the caller's role in that project
   first (owner, admin, staff; one table in `app/access.py`). A person who is not a member gets the same 404 as for a project
   that does not exist; a member without the permission gets 403. An admin cannot add, promote, change or remove an owner;
-  a project always keeps one owner. The caller is named by the development-only `X-Dev-User-Id` header, which is NOT
+  a project always keeps one owner. The caller is named by the test-only `X-Dev-User-Id` header (off unless `ALLOW_DEV_USER_HEADER=true`, and never through a tunnel or proxy; D-094), which is NOT
   security (anyone can claim to be anyone), so these endpoints still answer 403 outside development until login exists.
 - **Dashboard login (since 2026-12-11, D-082):** Clerk handles passwords, verification and MFA; we store none. The backend
   verifies the Clerk session token on every management request (`app/auth.py`): RS256 signature against Clerk's published
@@ -126,7 +126,7 @@ true. It is a safety net, not a guarantee.
 
 | Endpoint | Protection |
 |---|---|
-| `POST /api/chat`, `GET /api/conversations/{id}/messages` | needs a valid session token; project and session come from the token; conversation private to its session; no rate limit |
+| `POST /api/chat`, `GET /api/conversations/{id}/messages` | needs a valid session token; project and session come from the token; conversation private to its session; rate limited |
 | `/api/knowledge/documents` (POST, GET, DELETE) | development only (403 otherwise); project-scoped |
 | `/health`, `/health/db` | no secrets in the answer |
 | CORS | only the configured frontend origin (`http://localhost:3000`), methods GET, POST, DELETE, header Content-Type |
@@ -151,8 +151,8 @@ result in the database; both can contain customer words and product data.
 | Gap | Plan |
 |---|---|
 | No real login: roles are built and tested, but the caller is a development-only header | Phase 7 |
-| Sessions are anonymous: no link to a store customer account, so no order data (Phase 9); no rate limits | Phase 9, tasks 8.11, 10.8 |
-| Rate limits are per session and project only, not per IP address, and no bot or captcha protection | production proxy (task 10.8) |
+| Sessions are anonymous: no link to a store customer account | later |
+| No bot or captcha protection; many sign-ups can still share out the total daily AI budget | production proxy (task 10.8) |
 | Row-Level Security built (D-086); production must log in AS chatbot_app (operator sets its password) | Phase 10, task 10.10 |
 | No end-to-end two-project isolation demo | task 6.15 |
 | Message text may contain personal data; no redaction and no retention or deletion policy | before real customers (Phase 10) |

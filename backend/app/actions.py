@@ -117,6 +117,14 @@ class ActionService:
         expires = datetime.now(timezone.utc) + timedelta(minutes=settings.action_confirm_minutes)
         with self._scope() as db:
             rls.use(db, project_id=project_id)
+            sent = db.scalar(
+                select(PendingAction.id).where(
+                    PendingAction.project_id == project_id, PendingAction.kind == RETURN_REQUEST,
+                    PendingAction.order_number == number, PendingAction.status.in_(("executing", "executed")),
+                ).limit(1)
+            )
+            if sent is not None:  # otherwise one order could fill the team's list with the same request
+                raise ActionError("A return request for this order has already been sent to the store team. They will review it.")
             # One open request per order and session: a repeat replaces nothing, it just returns the open one.
             existing = db.scalar(
                 select(PendingAction).where(

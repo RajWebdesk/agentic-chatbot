@@ -7,6 +7,7 @@
     ["bhosdike", ""], ["bhosadike", ""], ["bhosdina", ""], ["chutiya", "pa"], ["chutiye", ""], ["chutia", ""], ["chootiya", "pa"], ["chootia", ""], ["chootiye", ""], ["gandu", ""], ["gaand", ""],
     ["lodu", ""], ["lawde", ""], ["harami", ""], ["haramzada", ""], ["haramzade", ""], ["randi", ""], ["kamina", ""], ["kamine", ""],
     ["kutiya", ""], ["bhadwa", ""], ["bhadwe", ""], ["jhatu", ""], ["kanjar", ""],
+    ["chutya", ""], ["bhosdk", ""], ["bsdk", ""], ["behanchod", ""], ["behnchod", ""], ["bhenchot", ""], ["madarchot", ""], ["madharchod", ""], ["gandoo", ""], ["fcuk", "ing|er"],
     ["dengey", ""], ["lanja", ""], ["lanjakodaka", ""], ["lanjakoduku", ""], ["pooku", ""], ["thevidiya", ""], ["thevdiya", ""],
     ["pundai", ""], ["bokachoda", ""], ["khanki", ""], ["sulemaga", ""], ["thayoli", ""],
     ["puta", "s"], ["puto", "s"], ["mierda", ""], ["pendejo", "s"], ["cabron", ""], ["cabrón", ""],
@@ -15,6 +16,7 @@
     ["caralho", ""], ["buceta", ""], ["cazzo", ""], ["stronzo", ""], ["vaffanculo", ""], ["puttana", ""],
     ["orospu", ""], ["siktir", ""], ["bangsat", ""], ["kontol", ""], ["memek", ""]
   ],
+  "names": ["Randi", "Kamina"],
   "script": [
     "चूतिया", "चूतिये", "मादरचोद", "भेनचोद", "बहनचोद", "भोसड़ीके", "भोसडीके", "गांडू", "गांड", "लौड़ा", "लोडा", "रंडी", "हरामी", "हरामज़ादा", "कमीना", "कमीने", "कुतिया", "भड़वा", "झवाड्या", "आईघाल्या",
     "ਭੈਣਚੋਦ", "ਮਾਂਚੋਦ", "ਚੂਤੀਆ", "ਗਾਂਡੂ", "ਹਰਾਮੀ", "ਰੰਡੀ", "ਕੰਜਰ",

@@ -5,16 +5,19 @@ would silently delete nothing across projects; this script refuses to run as tha
 
     docker compose run --rm backend python -m scripts.data_retention purge --dry-run
     docker compose run --rm backend python -m scripts.data_retention purge
+    docker compose run --rm backend python -m scripts.data_retention purge --every-hours 24
     docker compose run --rm backend python -m scripts.data_retention visitor-data --project <id> --yes
     docker compose run --rm backend python -m scripts.data_retention delete-project --project <id> --yes
 
-`purge` removes visitor data older than the RETENTION_* settings (schedule it daily). `--dry-run` counts and then rolls back.
+`purge` removes visitor data older than the RETENTION_* settings (schedule it daily, or keep one worker running with
+`--every-hours 24` where the host has no scheduler). `--dry-run` counts and then rolls back.
 `visitor-data` removes everything visitors left in one project but keeps the project. `delete-project` removes the project and its
 uploaded files. The last two print what they will remove first and do nothing without `--yes`.
 """
 
 import argparse
 import sys
+import time
 import uuid
 
 from sqlalchemy import text
@@ -30,12 +33,29 @@ def _is_limited_role(db) -> bool:
     return bool(settings.database_set_role) or db.execute(text("SELECT current_user = 'chatbot_app'")).scalar_one()
 
 
+def _purge_every(hours: float, project_id: uuid.UUID | None, sleep=time.sleep, rounds: int | None = None) -> None:
+    """Clean up, wait, repeat. A failed round is reported (by kind only) and tried again next time, never fatal."""
+    done = 0
+    while rounds is None or done < rounds:
+        try:
+            with SessionLocal() as db:
+                counts = purge(db, project_id=project_id)
+                db.commit()
+            print("Removed:", counts.as_dict(), flush=True)
+        except Exception as error:  # noqa: BLE001 - the worker must survive a database restart
+            print("Clean-up failed, will try again:", type(error).__name__, flush=True)
+        done += 1
+        if rounds is None or done < rounds:
+            sleep(hours * 3600)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Retention clean-up and merchant data deletion (operator tool).")
     commands = parser.add_subparsers(dest="command", required=True)
     purge_cmd = commands.add_parser("purge", help="remove visitor data older than the retention settings")
     purge_cmd.add_argument("--dry-run", action="store_true", help="count what would be removed, then undo")
     purge_cmd.add_argument("--project", type=uuid.UUID, help="only this project")
+    purge_cmd.add_argument("--every-hours", type=float, help="keep running and clean up again after this many hours")
     for name, help_text in (("visitor-data", "remove all visitor data of one project (keeps the project)"), ("delete-project", "remove a project completely, with its files")):
         cmd = commands.add_parser(name, help=help_text)
         cmd.add_argument("--project", type=uuid.UUID, required=True)
@@ -46,6 +66,12 @@ def main(argv: list[str] | None = None) -> int:
         if _is_limited_role(db):
             print("Refusing to run as the limited application role: it cannot see across projects. Use the owner database login.")
             return 2
+        if args.command == "purge" and args.every_hours is not None:
+            if args.every_hours < 1 or args.dry_run:
+                print("--every-hours needs a value of 1 or more and cannot be used with --dry-run.")
+                return 2
+            db.rollback()
+            _purge_every(args.every_hours, args.project)
         if args.command == "purge":
             counts = purge(db, project_id=args.project)
             if args.dry_run:

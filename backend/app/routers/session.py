@@ -1,5 +1,6 @@
 """Starting a visitor session (Phase 6, task 6.13; decision D-073).
 
+    GET /api/widget-config same headers; answer: {"chatbot_name": ..., "greeting": ...} (no session is created)
     POST /api/session      headers: X-Widget-Id (the project's public widget id); the browser adds Origin itself
                            answer: {"session_token": "...", "expires_at": "..."}
 
@@ -13,11 +14,13 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.client_address import client_hash
 from app.db import get_db
-from app.sessions import SessionError, open_session
+from app.models import ProjectSettings
+from app.sessions import SessionError, find_widget_project, open_session
 
 router = APIRouter(prefix="/api")
 
@@ -40,3 +43,27 @@ def start_session(
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
     db.commit()
     return SessionOut(session_token=token, expires_at=row.expires_at)
+
+
+class WidgetConfigOut(BaseModel):
+    """What the chat bubble shows before the first message. Only texts the merchant wrote for visitors to read."""
+
+    chatbot_name: str | None
+    greeting: str | None
+
+
+@router.get("/widget-config", response_model=WidgetConfigOut)
+def widget_config(
+    x_widget_id: str | None = Header(default=None),
+    origin: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> WidgetConfigOut:
+    """The assistant's name and greeting (D-093). Same rule as starting a session: a known widget id on an allowed website."""
+    try:
+        project, _ = find_widget_project(db, x_widget_id, origin)
+    except SessionError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from exc
+    row = db.execute(
+        select(ProjectSettings.chatbot_name, ProjectSettings.greeting).where(ProjectSettings.project_id == project.id)
+    ).first()
+    return WidgetConfigOut(chatbot_name=row.chatbot_name if row else None, greeting=row.greeting if row else None)

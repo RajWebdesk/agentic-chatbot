@@ -91,12 +91,15 @@ class MagentoClient:
         )
         limit = settings.shopify_max_response_bytes
         try:
+            deadline = time.monotonic() + settings.store_total_timeout_seconds
             with self._http.stream(
                 method, url, params=params, headers=headers, timeout=timeout, follow_redirects=False,
                 extensions={"sni_hostname": self._host},  # the certificate is checked against the store's NAME
             ) as response:
                 received = bytearray()
                 for chunk in response.iter_bytes():
+                    if time.monotonic() > deadline:
+                        raise StoreUnavailableError("The store did not answer in time.")
                     received += chunk
                     if len(received) > limit:
                         raise StoreUnavailableError("The store's answer was too large.")

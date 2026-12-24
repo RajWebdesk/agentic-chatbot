@@ -227,9 +227,13 @@ def lookup_order(args: LookupOrderArgs, context: ToolContext) -> dict[str, Any]:
     if context.session_id is None:
         raise ToolNotFoundError(NO_MATCH)  # no visitor session: nothing to count tries against, so nothing is looked up
     attempts = context.order_attempts
-    attempts.check_budget(context.project_id, context.session_id)  # raises OrderLookupLimitedError
-    order = adapter.find_order(args.order_number, args.contact)
-    attempts.record(context.project_id, context.session_id, args.order_number, ok=order is not None)
+    attempt = attempts.reserve(context.project_id, context.session_id, args.order_number)  # raises OrderLookupLimitedError
+    try:
+        order = adapter.find_order(args.order_number, args.contact)
+    except Exception:
+        attempts.settle(context.project_id, attempt, None)
+        raise
+    attempts.settle(context.project_id, attempt, order is not None)
     if order is None:
         raise ToolNotFoundError(NO_MATCH)
     context.verified.mark(context.project_id, context.session_id, args.order_number)  # proven for this chat; the contact is not kept

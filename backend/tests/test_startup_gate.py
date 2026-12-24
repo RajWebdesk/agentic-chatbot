@@ -25,6 +25,7 @@ def good(**changes) -> Settings:
         limit_messages_per_session_minute=6, limit_messages_per_session_day=150, limit_messages_per_project_day=2000,
         limit_new_sessions_per_project_hour=120, limit_order_failures_per_session_hour=5, limit_order_attempts_per_session_hour=15,
         limit_order_failures_per_project_hour=100, limit_support_requests_per_session_hour=3,
+        trusted_proxy_hops=1, limit_projects_per_account=3, limit_ai_tokens_per_account_day=5_000_000,
         knowledge_storage_is_durable=True, limit_ai_tokens_per_project_day=5_000_000, limit_ai_tokens_total_day=20_000_000, limit_new_sessions_per_address_hour=15, limit_messages_per_address_day=400,
     )
     fields.update(changes)
@@ -159,7 +160,7 @@ def test_the_real_application_starts_with_good_settings_and_hides_its_api_pages(
         "ENVIRONMENT": "production", "POSTGRES_PASSWORD": SECRET_VALUES[2], "TOKEN_ENCRYPTION_KEY": Fernet.generate_key().decode(),
         "SESSION_SIGNING_KEY": SECRET_VALUES[1], "CLERK_ISSUER": "https://clerk.example.com", "CLERK_AUTHORIZED_PARTIES": '["https://app.example.com"]', "CORS_ORIGINS": '["https://app.example.com"]',
         "AI_PROVIDER": "gemini", "GEMINI_API_KEY": SECRET_VALUES[0], "GEMINI_MODEL": "gemini-test", "GEMINI_KEY_IS_PAID": "true",
-        "LOG_FORMAT": "json", "KNOWLEDGE_STORAGE_IS_DURABLE": "true",
+        "LOG_FORMAT": "json", "KNOWLEDGE_STORAGE_IS_DURABLE": "true", "TRUSTED_PROXY_HOPS": "1",
     }
     result = run_app_import(env)
     assert result.returncode == 0, result.stderr

@@ -104,7 +104,7 @@ def test_a_vector_is_saved_and_read_back(db):
     db.flush()
     values = [i / 1000 for i in range(EMBEDDING_DIMENSIONS)]
     db.add(KnowledgeChunk(document_id=doc.id, project_id=DEFAULT_PROJECT_ID, chunk_index=0, content="x",
-                          embedding=values, embedding_model="m"))
+                          embedding=values, embedding_model="fake-embedding"))
     db.flush()
     saved = db.scalar(select(KnowledgeChunk.embedding).where(KnowledgeChunk.document_id == doc.id))
     assert len(saved) == EMBEDDING_DIMENSIONS and saved[10] == pytest.approx(0.01, abs=1e-6)
@@ -395,7 +395,7 @@ def test_the_database_itself_refuses_a_piece_filed_under_the_wrong_project(db, s
     other = new_project(db)
     document = add(db, storage, embedder)
     db.add(KnowledgeChunk(document_id=document.id, project_id=other, chunk_index=99, content="sneaky",
-                          embedding=[0.0] * EMBEDDING_DIMENSIONS, embedding_model="m"))
+                          embedding=[0.0] * EMBEDDING_DIMENSIONS, embedding_model="fake-embedding"))
     with pytest.raises(IntegrityError):
         db.flush()
     db.rollback()
@@ -558,3 +558,15 @@ def test_the_knowledge_tool_says_so_when_nothing_relevant_is_found(db, storage, 
     context = tool_context(knowledge_base(db, embedder))  # the default similarity cut-off
     data = search_knowledge(SearchKnowledgeArgs(question="zebra quantum bicycle"), context)
     assert data["found"] is False and data["snippets"] == [] and "Do not guess" in data["note"]
+
+
+def test_pieces_made_with_another_embedding_model_are_not_compared(db, storage, embedder):
+    """After a change of AI provider the old numbers mean nothing: better no result than a wrong one."""
+    project = new_project(db)
+    add(db, storage, embedder, project=project)
+    assert knowledge_base(db, embedder, project=project, min_similarity=0.0).search("return policy")
+
+    class AnotherModel(FakeEmbeddingService):
+        model = "another-model"
+
+    assert knowledge_base(db, AnotherModel(), project=project, min_similarity=0.0).search("return policy") == []
