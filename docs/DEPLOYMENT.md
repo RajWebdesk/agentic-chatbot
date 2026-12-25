@@ -59,7 +59,7 @@ with 0, because every visitor would then share one address limit.
 1. Set `AI_PROVIDER=openai`, `OPENAI_API_KEY` and `OPENAI_MODEL`, and the two `AI_*_PRICE_PER_MILLION_TOKENS` settings so that
    `LIMIT_AI_COST_MICROS_TOTAL_DAY` can cap spending in money.
 2. Upload every knowledge document again: pieces made with the Gemini embedding model are no longer searched.
-3. Measure `KNOWLEDGE_MIN_SIMILARITY` again on real questions. 0.60 was measured with Gemini and scores are not comparable
+3. Measure `KNOWLEDGE_MIN_SIMILARITY` again on real questions. The default is 0.55 (D-098); it was measured with Gemini and scores are not comparable
    between models; keeping it may hide every document.
 4. Run the evaluation (`backend/evals/run_eval.py`) before customers see it.
 

@@ -4,6 +4,11 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
+### Fixed (2026-12-25; D-098, no migration)
+- The assistant now knows the saved greeting, support email and website, and no longer removes the store's own link from its answers.
+- Uploaded documents are searched for any question about the business; the default match cut-off is 0.55.
+- The chat bubble shows the saved greeting even when the backend was asleep and answered late.
+
 ### Changed (2026-12-24; D-096 and D-097, going live on free services; no migration)
 - Dashboard sign-in is now Neon Auth with Google (Clerk removed). New settings: backend `NEON_AUTH_URL`; frontend `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`. The `CLERK_*` settings are no longer read.
 - Invitations are accepted only by a Google-only account with a verified address.
