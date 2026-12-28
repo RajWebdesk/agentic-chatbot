@@ -15,6 +15,7 @@ import hashlib
 import logging
 import math
 import re
+import time
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -26,6 +27,12 @@ from app.models import EMBEDDING_DIMENSIONS
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODELS = {"gemini": "gemini-embedding-001", "openai": "text-embedding-3-small"}
+
+
+# A free key allows about 100 pieces a minute, so a long document has to wait for the next minute. The waits are bounded:
+# the upload request is still open, and a daily limit that is used up will not come back by waiting.
+_RATE_LIMIT_WAIT_SECONDS = 20
+_MAX_RATE_LIMIT_WAITS = 9  # three minutes in all for one document
 
 
 class EmbeddingService(Protocol):
@@ -52,11 +59,13 @@ class OpenAICompatibleEmbeddingService:
         base_url: str | None = None,
         batch_size: int = 50,
         client=None,
+        sleep=time.sleep,
     ) -> None:
         import openai  # imported here so the fake service never needs the library
 
         self._openai = openai
         self.model = model
+        self._sleep = sleep
         self._batch_size = max(1, batch_size)
         self._client = client or openai.OpenAI(
             api_key=api_key, base_url=base_url, timeout=timeout_seconds, max_retries=1
@@ -64,8 +73,18 @@ class OpenAICompatibleEmbeddingService:
 
     def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
         vectors: list[list[float]] = []
+        waits = 0
         for start in range(0, len(texts), self._batch_size):
-            vectors.extend(self._embed_batch(list(texts[start : start + self._batch_size])))
+            batch = list(texts[start : start + self._batch_size])
+            while True:
+                try:
+                    vectors.extend(self._embed_batch(batch))
+                    break
+                except AIUnavailableError as error:
+                    if not isinstance(error.__cause__, self._openai.RateLimitError) or waits >= _MAX_RATE_LIMIT_WAITS:
+                        raise
+                    waits += 1
+                    self._sleep(_RATE_LIMIT_WAIT_SECONDS)
         return vectors
 
     def embed_query(self, text: str) -> list[float]:

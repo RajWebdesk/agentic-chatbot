@@ -47,6 +47,10 @@ _BUDGET_TALK = re.compile(
     re.IGNORECASE,
 )
 _URL = re.compile(r"https?://[^\s)>\]\"']+")
+# In an ANSWER an address is read exactly as the chat widget links it (public/widget.js). Stopping at a quote or bracket, as above,
+# would check only the trusted beginning of "https://shop.example'@other.example" while the shopper is sent to other.example.
+_ANSWER_URL = re.compile(r"\]\((https?://[^\s)]+)\)|(https?://[^\s<>()\[\]]+)")
+_EMPHASIS = re.compile(r"(?<=[\d\s₹$€£.])[*_`~]+|[*_`~]+(?=[\d\s₹$€£])")  # "₹**1**" is a price too
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
@@ -95,6 +99,11 @@ def urls_in(text: str) -> list[str]:
     return [url.rstrip(".,;:!?") for url in _URL.findall(text)]
 
 
+def answer_urls(answer: str) -> list[str]:
+    """The addresses a shopper could click in this answer, without trailing punctuation, quotes or emphasis marks."""
+    return [(target or bare).rstrip(".,;:!?'\"*_`~\\/") for target, bare in _ANSWER_URL.findall(answer)]
+
+
 def tool_results_text(executions: Sequence[ToolExecution]) -> str:
     """What the tools returned, as one piece of text to search in."""
     return " ".join(json.dumps(e.result.model_dump(mode="json"), ensure_ascii=False) for e in executions)
@@ -117,15 +126,16 @@ def check_grounding(
     # A customer's own number counts only in a sentence about their budget (or refusing it): "it costs ₹1" is not confirmed
     # just because the customer typed 1.
     stated_as_price: set[str] = set()
-    for sentence in re.split(r"(?<=[.!?।])\s+|\n", answer):
+    plain = _EMPHASIS.sub("", answer)
+    for sentence in re.split(r"(?<=[.!?।])\s+|\n", plain):
         if not _BUDGET_TALK.search(sentence):
             stated_as_price |= amounts_in(sentence)
     allowed_numbers = known_amounts | (customer_numbers - stated_as_price)
 
     violations: list[Violation] = []
-    shown = priced_amounts_in(answer)
+    shown = priced_amounts_in(plain)
 
-    unknown = sorted({number for number in amounts_in(answer) if number not in allowed_numbers})
+    unknown = sorted({number for number in amounts_in(plain) if number not in allowed_numbers})
     for number in unknown:
         written = sorted(f"{currency} {n}" for currency, n in shown if n == number)
         violations.append(Violation("price", f"the amount {', '.join(written)} does not appear in any tool result"))
@@ -140,7 +150,7 @@ def check_grounding(
     # Tool results are JSON: undo its escapes, then compare WHOLE addresses (a shortened one can be another website).
     readable = known_text.replace("\\/", "/").replace("\\n", " ").replace("\\r", " ").replace("\\t", " ")
     known_links = {link.rstrip("/*_\\") for link in urls_in(readable)}
-    for url in dict.fromkeys(urls_in(answer)):  # each address once, in order
-        if url.rstrip("/*_\\") not in known_links:
+    for url in dict.fromkeys(answer_urls(answer)):  # each address once, in order
+        if url not in known_links:
             violations.append(Violation("link", f"the link {url} does not appear in any tool result"))
     return violations

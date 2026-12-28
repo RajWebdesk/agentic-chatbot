@@ -202,7 +202,9 @@ class Settings(BaseSettings):
     # embedding model changes (scores are NOT comparable between models).
     # Lowered to 0.55 (D-098): just under the lowest relevant score measured, because short customer questions against real
     # documents were being missed. A project can set its own value in the dashboard.
-    knowledge_min_similarity: float = 0.55
+    # Lowered to 0.45 (D-099), measured with 18 questions on invented shop documents: right pieces scored as low as 0.46 and
+    # unrelated questions up to 0.53, so no cut-off separates the two. The AI is told to say so when the pieces do not answer.
+    knowledge_min_similarity: float = 0.45
     # Where original uploaded files are kept: "local" is the folder below (Git-ignored: `uploads/`); "s3" is a PRIVATE bucket in
     # any S3-compatible store (Neon Object Storage now; Amazon S3 or another later), for hosts whose own disk does not survive
     # a restart. Both sit behind the same small interface (app/knowledge/storage.py).

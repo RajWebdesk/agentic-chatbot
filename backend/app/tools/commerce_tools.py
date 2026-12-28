@@ -199,7 +199,8 @@ def compare_products(args: CompareProductsArgs, context: ToolContext) -> dict[st
     else:
         notes.append("These products are priced in different currencies, so their prices cannot be compared.")
     if not_found:
-        data["not_found"] = not_found
+        # An id is echoed only if it is not a web address: everything in a result counts as a link the answer may repeat.
+        data["not_found"] = [i for i in not_found if "http" not in i.lower()]
         notes.append("Some ids do not exist in this store and were left out: say which were not found.")
     data["note"] = " ".join(notes)
     return data

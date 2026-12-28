@@ -101,8 +101,18 @@ def _extract_txt(data: bytes) -> str:
 
 def _extract_pdf(data: bytes) -> str:
     """Text of a PDF that has a text layer. Scanned (image-only) PDFs have none: no OCR here."""
-    from pypdf import PdfReader  # imported here so the rest of the module works without it
+    from pypdf import PdfReader, apply_configuration  # imported here so the rest of the module works without it
 
+    limits = dict.fromkeys(
+        ("zlib_maximum_output_length", "lzw_maximum_output_length", "run_length_maximum_output_length",
+         "brotli_maximum_output_length", "array_based_stream_maximum_output_length"),
+        _MAX_PDF_STREAM_BYTES,
+    )
+    with apply_configuration(**limits):
+        return _read_pdf(PdfReader, data)
+
+
+def _read_pdf(PdfReader, data: bytes) -> str:
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted and not reader.decrypt(""):
@@ -136,6 +146,10 @@ def _extract_pdf(data: bytes) -> str:
 _WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _MAX_DOCX_PARTS = 2000
 _MAX_DOCX_XML_BYTES = 20_000_000  # the document body after unzipping (a zip bomb guard)
+_MAX_DOCX_ELEMENTS = 400_000  # XML elements: far above any real document within the text limit
+_MAX_DOCX_DEPTH = 100
+# The most one compressed part of a PDF may unpack to (the library allows 75 MB, more than the free server has to spare).
+_MAX_PDF_STREAM_BYTES = 3_000_000
 
 
 def _extract_docx(data: bytes) -> str:
@@ -162,31 +176,54 @@ def _extract_docx(data: bytes) -> str:
         # Word writes UTF-8. A zero byte means another encoding, where the next two checks would see nothing.
         if b"\x00" in xml_bytes or b"<!DOCTYPE" in xml_bytes or b"<!ENTITY" in xml_bytes:
             raise DocumentError("unreadable", "This Word file could not be read.")
-        root = ET.fromstring(xml_bytes)
+        paragraphs = _docx_paragraphs(xml_bytes)
     except DocumentError:
         raise
     except Exception:  # BadZipFile, XML errors, damaged data: all become one safe message
         raise DocumentError("unreadable", "This Word file could not be read. It may be damaged.") from None
-
-    paragraphs: list[str] = []
-    for paragraph in root.iter(f"{_WORD_NS}p"):
-        parts: list[str] = []
-        for element in paragraph.iter():
-            if element.tag == f"{_WORD_NS}t" and element.text:
-                parts.append(element.text)
-            elif element.tag == f"{_WORD_NS}tab":
-                parts.append("\t")
-            elif element.tag in (f"{_WORD_NS}br", f"{_WORD_NS}cr"):
-                parts.append("\n")
-        line = "".join(parts).strip()
-        if not line:
-            continue
-        style = paragraph.find(f"{_WORD_NS}pPr/{_WORD_NS}pStyle")
-        style_name = (style.get(f"{_WORD_NS}val") or "") if style is not None else ""
-        if style_name.startswith(("Heading", "Title")) and "\n" not in line:
-            line = f"# {line}"  # the chunker recognises this as a heading
-        paragraphs.append(line)
     return "\n\n".join(paragraphs)
+
+
+def _docx_paragraphs(xml_bytes: bytes) -> list[str]:
+    """The text of each paragraph, reading the XML once and stopping at the limits.
+
+    Paragraphs can sit inside other paragraphs (text boxes), so each piece of text belongs to its nearest paragraph only.
+    Giving it to every paragraph around it too let a file of under 1 KB use hundreds of megabytes of memory.
+    """
+    paragraphs: list[str] = []
+    open_parts: list[list[str]] = []  # one list for each paragraph we are inside
+    elements = depth = characters = 0
+    for event, element in ET.iterparse(io.BytesIO(xml_bytes), events=("start", "end")):
+        if event == "start":
+            elements += 1
+            depth += 1
+            if elements > _MAX_DOCX_ELEMENTS or depth > _MAX_DOCX_DEPTH:
+                raise DocumentError("unreadable", "This Word file is too complex to read.")
+            if element.tag == f"{_WORD_NS}p":
+                open_parts.append([])
+            continue
+        depth -= 1
+        if element.tag != f"{_WORD_NS}p":
+            if open_parts:
+                if element.tag == f"{_WORD_NS}t" and element.text:
+                    open_parts[-1].append(element.text)
+                    characters += len(element.text)
+                    if characters > settings.knowledge_max_text_chars:
+                        raise DocumentError("too_long", "The file has too much text.")
+                elif element.tag == f"{_WORD_NS}tab":
+                    open_parts[-1].append("\t")
+                elif element.tag in (f"{_WORD_NS}br", f"{_WORD_NS}cr"):
+                    open_parts[-1].append("\n")
+            continue
+        line = "".join(open_parts.pop()).strip()
+        if line:
+            style = element.find(f"{_WORD_NS}pPr/{_WORD_NS}pStyle")
+            style_name = (style.get(f"{_WORD_NS}val") or "") if style is not None else ""
+            if style_name.startswith(("Heading", "Title")) and "\n" not in line:
+                line = f"# {line}"  # the chunker recognises this as a heading
+            paragraphs.append(line)
+        element.clear()  # already read: free it
+    return paragraphs
 
 
 # kind -> extractor. A kind is supported only if it is listed here.

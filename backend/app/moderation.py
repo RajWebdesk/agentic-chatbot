@@ -54,6 +54,28 @@ _ABUSE = re.compile(
 _NAMES = frozenset(WORDS["names"])
 
 
+# A very long run of one character, or of symbols and digits, makes the search above try millions of ways to split it: one
+# 2000-character message could hold the only server process for seconds. No word needs a run longer than four.
+_LONG_RUN = re.compile(r"(.)\1{4,}|[^\w\s]{5,}|[^a-zA-Z\s\u0080-\uffff]{5,}")
+
+
+def _shortened(text: str) -> tuple[str, list[int]]:
+    """The text with long runs cut to four characters, and where each remaining character was in the original."""
+    skip: set[int] = set()
+    for run in _LONG_RUN.finditer(text):
+        skip.update(range(run.start() + 4, run.end()))
+    kept = [i for i in range(len(text)) if i not in skip]
+    return "".join(text[i] for i in kept), kept
+
+
 def mask_abuse(text: str) -> str:
     """The text with every listed abusive word replaced by `****`."""
-    return _ABUSE.sub(lambda found: found.group() if found.group() in _NAMES else MASK, text)
+    view, position = _shortened(text)
+    result, done = [], 0
+    for found in _ABUSE.finditer(view):
+        if found.group() in _NAMES or not found.group():
+            continue
+        start, end = position[found.start()], position[found.end() - 1] + 1
+        result += [text[done:start], MASK]
+        done = end
+    return "".join(result) + text[done:]

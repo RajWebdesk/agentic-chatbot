@@ -12,6 +12,7 @@ another project's documents.
 
 import hashlib
 import logging
+import threading
 import uuid
 
 from sqlalchemy import select
@@ -29,6 +30,7 @@ from app.models import KnowledgeChunk, KnowledgeDocument
 logger = logging.getLogger(__name__)
 
 _DUPLICATE = DocumentError("duplicate", "This file has already been uploaded.")
+_READING = threading.Lock()  # one file is read at a time, so several large uploads cannot use up the memory together
 
 
 def ingest_document(
@@ -52,13 +54,14 @@ def ingest_document(
     if already is not None:
         raise _DUPLICATE
 
-    text = extract_text(upload, data)
-    chunks = chunk_text(
-        text,
-        max_chars=settings.knowledge_chunk_chars,
-        overlap=settings.knowledge_chunk_overlap_chars,
-        max_chunks=settings.knowledge_max_chunks_per_document,
-    )
+    with _READING:
+        text = extract_text(upload, data)
+        chunks = chunk_text(
+            text,
+            max_chars=settings.knowledge_chunk_chars,
+            overlap=settings.knowledge_chunk_overlap_chars,
+            max_chunks=settings.knowledge_max_chunks_per_document,
+        )
     if not chunks:
         raise DocumentError("no_text", "No readable text was found in this file.")
     vectors = embedder.embed_documents([chunk.text for chunk in chunks])  # network call, before any write

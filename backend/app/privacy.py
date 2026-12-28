@@ -13,7 +13,7 @@ import re
 CARD_REMOVED = "[card number removed]"
 
 # 13 to 19 digits, optionally split by single spaces or dashes. Not part of a longer number, and not "+..." (a phone).
-_CANDIDATE = re.compile(r"(?<![\w+])(?<!\d[ -])[0-9](?:[ -]?[0-9]){12,18}(?![ -]?\d)")
+_CANDIDATE = re.compile(r"(?<![\w+])(?<!\d[ .-])[0-9](?:[ .-]?[0-9]){12,18}(?![ .-]?\d)")
 
 
 def _passes_check_digit(digits: str) -> bool:
@@ -27,7 +27,7 @@ def _passes_check_digit(digits: str) -> bool:
 
 
 def _replace(match: re.Match[str]) -> str:
-    digits = re.sub(r"[ -]", "", match.group())
+    digits = re.sub(r"[ .-]", "", match.group())
     looks_like_a_card = digits[0] in "23456" or digits[:2] in ("81", "82")
     return CARD_REMOVED if looks_like_a_card and _passes_check_digit(digits) else match.group()
 

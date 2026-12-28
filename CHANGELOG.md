@@ -4,6 +4,10 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
+### Fixed and hardened (2026-12-28; D-099, no migration)
+- Documents: titles are now found in PDF text, so each topic is searched on its own; the default match cut-off is 0.45. A long document waits for the free key's per-minute limit instead of failing. **Documents uploaded before this must be deleted and uploaded again.**
+- Security: a tiny Word or PDF file can no longer exhaust the server's memory; a link can no longer hide another website behind the store's address; a price in bold is checked; a crafted chat message can no longer stall the server; card numbers written with dots are removed; a removed or demoted member's open invitations are cancelled.
+
 ### Fixed (2026-12-25; D-098, no migration)
 - The assistant now knows the saved greeting, support email and website, and no longer removes the store's own link from its answers.
 - Uploaded documents are searched for any question about the business; the default match cut-off is 0.55.

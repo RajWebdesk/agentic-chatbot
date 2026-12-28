@@ -8,6 +8,7 @@ How it splits, in order of preference: at blank lines (paragraphs), then at sent
 at spaces, and only as a last resort in the middle of a word. A heading line ("# Returns",
 "SHIPPING", "Delivery times:") is kept together with the paragraph after it, and every piece
 remembers the nearest heading above it so a source reference can say where it came from.
+Text from a PDF has no blank lines, so its title lines are found first (`_separate_headings`).
 A new heading always starts a new piece, so a piece never mixes two sections. Inside a section,
 each piece starts with the tail of the previous one (the overlap) so a sentence cut at a
 boundary is still readable.
@@ -47,6 +48,37 @@ def _is_heading(block: str) -> bool:
 
 def _heading_text(block: str) -> str:
     return block.lstrip("#").strip().rstrip(":").strip()
+
+
+# "Shipping", "2. Returns", "3.1 Warranty". Bullets and sentences do not match.
+_TITLE_LINE = re.compile(r"(?:\d{1,2}(?:\.\d{1,2})*[.)]?\s+)?[A-Z][^.!?,;]*:?")
+_MAX_TITLE_LINE_CHARS = 60
+
+
+def _separate_headings(text: str) -> str:
+    """Put blank lines around title lines that have none.
+
+    Text taken from a PDF has one line break after every printed line and no blank lines, so a whole page looks like one
+    paragraph and unrelated topics end up in the same piece, which then matches no question well. A line is taken to be a
+    title when it is clearly shorter than the lines around it, starts a new thought and is followed by ordinary text.
+    Guessing wrong only starts a new piece early.
+    """
+    lines = text.split("\n")
+    width = max((len(line) for line in lines), default=0)
+    out: list[str] = []
+    for index, line in enumerate(lines):
+        before = lines[index - 1].strip() if index else ""
+        after = lines[index + 1].strip() if index + 1 < len(lines) else ""
+        title = line.strip()
+        is_title = (
+            0 < len(title) <= min(_MAX_TITLE_LINE_CHARS, int(width * 0.6))
+            and _TITLE_LINE.fullmatch(title) is not None
+            and (not before or before.endswith((".", "!", "?")))
+            and len(after) > len(title)
+            and (after.endswith((".", "!", "?")) or len(after) > width * 0.6)
+        )
+        out.extend(["", f"# {title}", ""] if is_title else [line])  # "#" marks a heading below
+    return "\n".join(out)
 
 
 def _hard_split(text: str, cap: int) -> list[str]:
@@ -120,7 +152,7 @@ def chunk_text(
     heading: str | None = None
     previous_heading: str | None = None
     pending_heading_line: str | None = None
-    for block in (b.strip() for b in re.split(r"\n\s*\n", text)):
+    for block in (b.strip() for b in re.split(r"\n\s*\n", _separate_headings(text))):
         if not block:
             continue
         if _is_heading(block):

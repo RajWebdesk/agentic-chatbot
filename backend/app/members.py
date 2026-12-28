@@ -3,7 +3,9 @@
 Rules enforced here (so the API and the operator script obey the same ones):
   * only an owner or an admin may manage members (`Permission.MANAGE_MEMBERS`);
   * an ADMIN may not add an owner, make anyone an owner, or change or remove an owner: only an owner may;
-  * a project always keeps at least ONE owner: the last owner cannot be removed or demoted.
+  * a project always keeps at least ONE owner: the last owner cannot be removed or demoted;
+  * a person's open invitations are cancelled when they lose the right to send them, so someone being dismissed cannot
+    leave themselves a way back in (D-099).
 
 `actor_role` is the role of the person doing the change, already worked out by `app.access.authorize`. Functions change
 the session they are given and do not commit: the caller does.
@@ -11,11 +13,11 @@ the session they are given and do not commit: the caller does.
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.access import Permission, role_allows
-from app.models import MEMBER_ROLES, ProjectMember
+from app.models import MEMBER_ROLES, ProjectInvite, ProjectMember
 
 
 class MemberError(Exception):
@@ -43,6 +45,16 @@ def _check_actor(actor_role: str | None, *, target_role: str | None, current_rol
         raise _forbidden()
     if actor_role != "owner" and "owner" in (target_role, current_role):
         raise _forbidden()
+
+
+def _cancel_invites_beyond(db: Session, project_id: uuid.UUID, user_id: uuid.UUID, role: str | None) -> None:
+    """Delete the open invitations this person sent that `role` (None: no longer a member) could not send."""
+    query = delete(ProjectInvite).where(ProjectInvite.project_id == project_id, ProjectInvite.invited_by == user_id)
+    if role_allows(role, Permission.MANAGE_MEMBERS):
+        if role == "owner":
+            return
+        query = query.where(ProjectInvite.role == "owner")  # an admin may not invite owners
+    db.execute(query)
 
 
 def list_members(db: Session, project_id: uuid.UUID) -> list[ProjectMember]:
@@ -92,6 +104,7 @@ def change_role(db: Session, project_id: uuid.UUID, actor_role: str | None, user
     if new_role != "owner":
         _refuse_if_last_owner(db, project_id, row)
     row.role = new_role
+    _cancel_invites_beyond(db, project_id, user_id, new_role)
     db.flush()
     return row
 
@@ -101,6 +114,7 @@ def remove_member(db: Session, project_id: uuid.UUID, actor_role: str | None, us
     _check_actor(actor_role, target_role=None, current_role=row.role)
     _refuse_if_last_owner(db, project_id, row)
     db.delete(row)
+    _cancel_invites_beyond(db, project_id, user_id, None)
     db.flush()
 
 

@@ -307,7 +307,8 @@
   function isWebUrl(value) {
     try {
       var url = new URL(value);
-      return url.protocol === "http:" || url.protocol === "https:";
+      // "https://your-shop@other-site" opens other-site, so an address with a name before "@" is never made clickable.
+      return (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password;
     } catch (e) {
       return false;
     }

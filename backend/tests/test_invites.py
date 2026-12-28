@@ -250,3 +250,14 @@ def test_an_account_that_also_has_a_password_cannot_use_an_invitation(api, shop)
     headers = person("password_victim")
     assert api.get("/api/me", headers=headers).status_code == 200
     assert api.get("/api/projects", headers=headers).json()["projects"] == []
+
+
+def test_removing_or_demoting_someone_cancels_the_invitations_they_may_no_longer_send(api, shop):
+    ben = api.get("/api/me", headers=shop["ben"]).json()["id"]
+    assert invite(api, shop, "ben", "bens-other@example.test", "admin").status_code == 201
+    assert invite(api, shop, "ana", "friend@example.test").status_code == 201
+    assert api.delete(f"{shop['base']}/members/{ben}", headers=shop["ana"]).status_code in (200, 204)
+    api.get("/api/me", headers=person("bens-other"))  # signing in must not let them back in
+    assert api.get(shop["base"], headers=person("bens-other")).status_code == 404
+    open_now = api.get(f"{shop['base']}/invites", headers=shop["ana"]).json()
+    assert "bens-other@example.test" not in str(open_now) and "friend@example.test" in str(open_now)
