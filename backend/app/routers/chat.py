@@ -18,6 +18,7 @@ from app.ai.factory import get_ai_service
 from app.ai.types import ChatMessage
 from app.config import settings
 from app.db import get_db
+from app.knowledge.service import document_titles
 from app.limits import check_message_allowed
 from app.moderation import FLAG, MASK, mask_abuse
 from app.privacy import mask_card_numbers
@@ -156,6 +157,7 @@ def chat(
     if browser_cart is not None:
         history = [ChatMessage(role=m.role, content=_drop_chat_cart_links(m.content)) for m in history]
     orders_allowed = visitor.enable_order_tools and project_allows_order_lookup(db, project_id)  # a merchant opts in by adding the order-reading token
+    titles = document_titles(db, project_id=project_id) if settings.knowledge_use_uploaded_documents else []
     db.rollback()  # ends the read-only transaction so no connection is held during the AI call
 
     # The tool context and the prompt are built here, by the backend, from the resolved project and ITS settings. The
@@ -188,6 +190,7 @@ def chat(
             website=visitor.website,
             support_email=visitor.support_email,
             greeting=visitor.greeting,
+            document_titles=titles,
         ),
         store_facts="\n".join(filter(None, (visitor.website, visitor.greeting, visitor.project_instructions))),
     )

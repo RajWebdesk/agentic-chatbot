@@ -17,7 +17,8 @@ export async function dashboardFetch<T>(
   path: string,
   getToken: GetToken,
   init: RequestInit = {},
-  timeoutMs = 15_000,
+  // A free backend that has gone to sleep takes about a minute to answer its first call (the chat widget waits as long).
+  timeoutMs = 70_000,
 ): Promise<T> {
   const token = await getToken();
   if (!token) throw new DashboardApiError("Please sign in again.", 401);

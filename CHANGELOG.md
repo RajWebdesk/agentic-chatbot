@@ -5,6 +5,8 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
 ### Fixed and hardened (2026-12-28; D-099, no migration)
+- The assistant is told the names of the uploaded documents, so it searches them for questions that do not sound like shopping (D-100).
+- The dashboard waits 70 seconds, not 15, so a sleeping free backend no longer shows "Could not reach the server"; uploads wait 5 minutes.
 - Documents: titles are now found in PDF text, so each topic is searched on its own; the default match cut-off is 0.45. A long document waits for the free key's per-minute limit instead of failing. **Documents uploaded before this must be deleted and uploaded again.**
 - Security: a tiny Word or PDF file can no longer exhaust the server's memory; a link can no longer hide another website behind the store's address; a price in bold is checked; a crafted chat message can no longer stall the server; card numbers written with dots are removed; a removed or demoted member's open invitations are cancelled.
 

@@ -7,7 +7,7 @@ import { useDashboardApi } from "../../../../lib/useDashboardApi";
 type Notice = { kind: "ok" | "error"; text: string };
 
 // Reading, splitting and embedding a big file takes a while, so wait longer than for other calls.
-const UPLOAD_TIMEOUT_MS = 120_000;
+const UPLOAD_TIMEOUT_MS = 300_000; // the backend may wait up to 3 minutes for the free AI key's per-minute limit
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

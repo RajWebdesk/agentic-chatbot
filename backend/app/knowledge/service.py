@@ -154,6 +154,18 @@ def delete_document(
     return True
 
 
+def document_titles(db: Session, *, project_id: uuid.UUID, limit: int = 20) -> list[str]:
+    """The names of this project's searchable documents, newest first (the assistant is told them, D-100)."""
+    return list(
+        db.scalars(
+            select(KnowledgeDocument.title)
+            .where(KnowledgeDocument.project_id == project_id, KnowledgeDocument.status == "ready")
+            .order_by(KnowledgeDocument.created_at.desc(), KnowledgeDocument.id)
+            .limit(limit)
+        )
+    )
+
+
 def project_has_documents(project_id: uuid.UUID, session_factory=None) -> bool:
     """True if this project has at least one searchable document."""
     from app.db import SessionLocal  # imported here to keep this module free of a hard database dependency
