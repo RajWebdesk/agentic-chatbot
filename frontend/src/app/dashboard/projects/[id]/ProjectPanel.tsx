@@ -79,6 +79,15 @@ export default function ProjectPanel() {
   const hash = useSyncExternalStore(watchHash, readHash, noHash);
   const active = PAGES.some(([anchor]) => anchor === hash) ? hash : PAGES[0][0];
 
+  // On a narrow screen the menu is one scrolling row: keep the chosen entry in sight.
+  const loadedId = project?.id;
+  useEffect(() => {
+    const menu = document.querySelector<HTMLElement>(".sidenav");
+    const chosen = menu?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!menu || !chosen || menu.scrollWidth <= menu.clientWidth) return;
+    menu.scrollLeft += chosen.getBoundingClientRect().left - menu.getBoundingClientRect().left - menu.clientWidth / 3;
+  }, [active, loadedId]);
+
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     let cancelled = false;
@@ -98,14 +107,21 @@ export default function ProjectPanel() {
       try {
         setLoaded(await action());
         setNotice(done);
+        return true;
       } catch (error) {
         setActionProblem((error as Error).message);
+        return false;
       }
     },
     [],
   );
 
-  if (problem && !project) return <p role="alert">{problem}</p>;
+  if (problem && !project)
+    return (
+      <p role="alert">
+        {problem} {problem === "Please sign in again." && <Link href="/sign-in">Sign in</Link>}
+      </p>
+    );
   if (!project) return <p className="muted">Loading project…</p>;
 
   const role = project.my_role;
@@ -193,26 +209,24 @@ export default function ProjectPanel() {
             <WidgetSnippet widgetId={project.public_widget_id} />
           </Panel>
           <Panel anchor="settings" active={active}>
-            {feedback("settings")}
             <SettingsForm
-              key={project.settings.updated_at}
               settings={project.settings}
               editable={canEdit(role)}
               onSave={(changes) =>
                 run(() => api<ProjectDetail>(`/api/projects/${id}/settings`, jsonInit("PATCH", changes)), "Settings saved.", "settings")
               }
             />
+            {feedback("settings")}
           </Panel>
           <Panel anchor="abilities" active={active}>
-            {feedback("abilities")}
             <AbilitiesSection
-              key={project.settings.updated_at}
               settings={project.settings}
               editable={canEdit(role)}
               onSave={(changes) =>
                 run(() => api<ProjectDetail>(`/api/projects/${id}/settings`, jsonInit("PATCH", changes)), "Abilities saved.", "abilities")
               }
             />
+            {feedback("abilities")}
           </Panel>
           <Panel anchor="knowledge" active={active}>
             <KnowledgeSection projectId={project.id} editable={canEdit(role)} />

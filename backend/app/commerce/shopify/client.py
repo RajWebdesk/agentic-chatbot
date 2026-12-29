@@ -16,6 +16,7 @@ import json
 import logging
 import re
 import time
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 
 import httpx2
@@ -40,6 +41,8 @@ def shared_http_client() -> httpx2.Client:
         _shared_http_client = httpx2.Client(
             limits=httpx2.Limits(max_connections=20, max_keepalive_connections=10),
             follow_redirects=False,
+            # Every project's store goes through this one client, so a cookie one store sets is never kept or sent on.
+            cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
         )
     return _shared_http_client
 
@@ -141,7 +144,7 @@ class ShopifyStorefrontClient:
             )
             # Codes only: Shopify's messages can repeat what the customer typed.
             logger.warning("Shopify reported errors (status %s, codes %s)", status, codes)
-            if not isinstance(data, dict):
+            if not isinstance(data, dict) or not data or any(value is None for value in data.values()):
                 if "ACCESS_DENIED" in codes or "UNAUTHORIZED" in codes:
                     raise StoreAuthenticationError("The store connection was rejected. It may need to be reconnected.")
                 raise StoreUnavailableError("The store could not answer that request.")

@@ -13,7 +13,19 @@ export default function TeamPanel({ projectId, myRole }: { projectId: string; my
   const [problem, setProblem] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("staff");
+  const [busy, setBusy] = useState(false);
+  const [me, setMe] = useState<string | null>(null);
   const manager = canEdit(myRole);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{ email: string | null }>("/api/me")
+      .then((value) => !cancelled && setMe(value.email))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
 
   const load = useCallback(async () => {
     const list = await api<{ members: Member[] }>(`/api/projects/${projectId}/members`);
@@ -35,23 +47,47 @@ export default function TeamPanel({ projectId, myRole }: { projectId: string; my
     };
   }, [load]);
 
-  async function act(action: () => Promise<unknown>) {
+  // `mine` marks a change to your own role or membership: what you may see changes with it, so the page is loaded again.
+  async function act(action: () => Promise<unknown>, mine = false) {
     setProblem(null);
     try {
       await action();
+      if (mine) {
+        // A full load on purpose: pages left behind stay alive with the old role otherwise.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign("/dashboard");
+        return true;
+      }
       const value = await load();
       setMembers(value.members);
       setInvites(value.invites);
+      return true;
     } catch (error) {
       setProblem((error as Error).message);
+      return false;
     }
   }
 
   async function sendInvite(event: FormEvent) {
     event.preventDefault();
-    if (!email.trim()) return;
-    await act(() => api(`/api/projects/${projectId}/invites`, jsonInit("POST", { email: email.trim(), role })));
-    setEmail("");
+    if (!email.trim() || busy) return;
+    setBusy(true);
+    if (await act(() => api(`/api/projects/${projectId}/invites`, jsonInit("POST", { email: email.trim(), role })))) setEmail("");
+    setBusy(false);
+  }
+
+  function changeRole(member: Member, next: Role) {
+    const mine = me !== null && member.email === me;
+    const who = member.email ?? "this person";
+    const question = mine
+      ? `Change your own role to ${next}? You may lose the right to change it back.`
+      : next === "owner"
+        ? `Make ${who} an owner? Owners have full control, including over you.`
+        : member.role === "owner"
+          ? `Take the owner role away from ${who}?`
+          : null;
+    if (question && !window.confirm(question)) return;
+    void act(() => api(`/api/projects/${projectId}/members/${member.user_id}`, jsonInit("PATCH", { role: next })), mine);
   }
 
   if (!members) return problem ? <p role="alert">{problem}</p> : <p>Loading team…</p>;
@@ -75,9 +111,7 @@ export default function TeamPanel({ projectId, myRole }: { projectId: string; my
                   <select
                     value={member.role}
                     aria-label={`Role of ${member.email ?? member.user_id}`}
-                    onChange={(event) =>
-                      void act(() => api(`/api/projects/${projectId}/members/${member.user_id}`, jsonInit("PATCH", { role: event.target.value })))
-                    }
+                    onChange={(event) => changeRole(member, event.target.value as Role)}
                   >
                     {Array.from(new Set([member.role, ...assignableRoles(myRole)])).map((value) => (
                       <option key={value} value={value}>
@@ -93,9 +127,14 @@ export default function TeamPanel({ projectId, myRole }: { projectId: string; my
                 {canTouch(myRole, member.role) && (
                   <button
                     className="btn-danger btn-small"
+                    aria-label={`Remove ${member.email ?? member.user_id}`}
                     onClick={() => {
-                      if (window.confirm(`Remove ${member.email ?? "this person"} from the project?`))
-                        void act(() => api(`/api/projects/${projectId}/members/${member.user_id}`, { method: "DELETE" }));
+                      const mine = me !== null && member.email === me;
+                      const question = mine
+                        ? "Remove yourself? You will lose access to this project."
+                        : `Remove ${member.email ?? "this person"} from the project?`;
+                      if (window.confirm(question))
+                        void act(() => api(`/api/projects/${projectId}/members/${member.user_id}`, { method: "DELETE" }), mine);
                     }}
                   >
                     Remove
@@ -123,7 +162,14 @@ export default function TeamPanel({ projectId, myRole }: { projectId: string; my
                     </small>
                   </span>
                   {canTouch(myRole, invite.role) && (
-                    <button className="btn-small" onClick={() => void act(() => api(`/api/projects/${projectId}/invites/${invite.id}`, { method: "DELETE" }))}>
+                    <button
+                      className="btn-small"
+                      aria-label={`Cancel the invitation for ${invite.email}`}
+                      onClick={() => {
+                        if (window.confirm(`Cancel the invitation for ${invite.email}?`))
+                          void act(() => api(`/api/projects/${projectId}/invites/${invite.id}`, { method: "DELETE" }));
+                      }}
+                    >
                       Cancel
                     </button>
                   )}
@@ -148,8 +194,8 @@ export default function TeamPanel({ projectId, myRole }: { projectId: string; my
                 </option>
               ))}
             </select>
-            <button type="submit" className="btn-primary" disabled={!email.trim()}>
-              Send invitation
+            <button type="submit" className="btn-primary" disabled={busy || !email.trim()}>
+              {busy ? "Sending…" : "Send invitation"}
             </button>
           </form>
           <p>

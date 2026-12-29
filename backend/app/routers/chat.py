@@ -26,6 +26,7 @@ from app.ai.model_settings import with_project_sampling
 from app.deps import get_chat_session, get_project_context
 from app.models import Conversation, Message, ToolCall
 from app.project_context import ProjectContext
+from app.release import ReleasingRoute
 from app.sessions import ResolvedSession
 from app.stores.connections import project_allows_order_lookup
 from app.commerce.factory import project_store_has_carts, project_store_is_shopify
@@ -40,7 +41,9 @@ from app.usage import build_usage_record
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", route_class=ReleasingRoute)
+
+MAX_HISTORY_MESSAGES = 200  # the most a reopened chat shows (D-101)
 
 # Same answer for "does not exist" and "belongs to another project", so nobody can
 # discover which conversation ids exist elsewhere.
@@ -150,6 +153,9 @@ def chat(
             settings.chat_history_max_chars,
         )
 
+    # The store checks below open a short session of their own. Give this one back first: a request that holds one
+    # connection while it waits for a second can drain the pool when many customers write at once.
+    db.commit()
     # Both need the merchant's switch AND the real ability (a cart-capable store; the order-reading token).
     carts_allowed = visitor.enable_cart_tools and project_store_has_carts(project_id)
     # The shopper's own cart (sent by the widget on a Shopify storefront) replaces the separate chat cart, but only for a Shopify store.
@@ -322,15 +328,20 @@ def get_messages(
     if not _conversation_exists(db, visitor, conversation_id):
         raise CONVERSATION_NOT_FOUND
 
-    rows = db.scalars(
+    newest = db.scalars(
         select(Message)
         .where(Message.conversation_id == conversation_id, Message.project_id == project_id)
-        .order_by(Message.id)
+        .order_by(Message.id.desc())
+        .limit(MAX_HISTORY_MESSAGES)
     ).all()
+    rows = list(reversed(newest))  # shown oldest first
     # Rebuild each reply's kind and product cards from the tool calls that were saved with it.
     saved_calls = db.scalars(
         select(ToolCall)
-        .where(ToolCall.conversation_id == conversation_id, ToolCall.project_id == project_id)
+        .where(
+            ToolCall.conversation_id == conversation_id, ToolCall.project_id == project_id,
+            ToolCall.message_id >= (rows[0].id if rows else 0),
+        )
         .order_by(ToolCall.message_id, ToolCall.sequence)
     ).all()
     records_by_message: dict[int, list[ToolRecord]] = {}
@@ -340,6 +351,7 @@ def get_messages(
         records_by_message.setdefault(call.message_id, []).append(
             ToolRecord(name=call.tool_name, ok=call.ok, error_code=call.error_code, data=data if isinstance(data, dict) else None)
         )
+    db.commit()  # give the connection back first: looking up open actions uses its own (the loaded rows stay usable)
     still_open = _open_actions(
         visitor, [i for records in records_by_message.values() for i in _proposed_action_ids(records)]
     )

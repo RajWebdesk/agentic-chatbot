@@ -59,7 +59,7 @@ export default function KnowledgeSection({ projectId, editable }: { projectId: s
         { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file },
         UPLOAD_TIMEOUT_MS,
       );
-      setNotice({ kind: "ok", text: `"${saved.title}" was added (${saved.chunk_count} searchable pieces).` });
+      setNotice({ kind: "ok", text: `"${saved.title}" was added (${saved.chunk_count} searchable ${saved.chunk_count === 1 ? "piece" : "pieces"}).` });
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
       reload();
@@ -134,7 +134,7 @@ export default function KnowledgeSection({ projectId, editable }: { projectId: s
               <div className="row-text">
                 <strong>{document.title}</strong>
                 <small>
-                  {document.kind.toUpperCase()} · {formatSize(document.size_bytes)} · {document.chunk_count} pieces ·{" "}
+                  {document.kind.toUpperCase()} · {formatSize(document.size_bytes)} · {document.chunk_count} {document.chunk_count === 1 ? "piece" : "pieces"} ·{" "}
                   {new Date(document.created_at).toLocaleString()}
                   {document.status !== "ready" ? ` · ${document.status}` : ""}
                 </small>

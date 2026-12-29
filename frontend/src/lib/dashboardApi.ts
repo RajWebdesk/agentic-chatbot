@@ -13,6 +13,19 @@ export class DashboardApiError extends Error {
 
 type GetToken = () => Promise<string | null>;
 
+// The server rejects a bad value with a list of {field, reason}: show those words, not "something went wrong".
+function describeProblems(detail: unknown): string | null {
+  if (typeof detail === "string") return detail;
+  if (!Array.isArray(detail)) return null;
+  const lines = detail.slice(0, 3).flatMap((item: { loc?: unknown[]; msg?: unknown }) => {
+    if (typeof item?.msg !== "string") return [];
+    const field = String(item.loc?.[item.loc.length - 1] ?? "").replace(/^chatbot_/, "assistant_").replace(/_/g, " ");
+    const reason = item.msg.replace(/^Value error, /, "");
+    return [field ? `${field.charAt(0).toUpperCase()}${field.slice(1)}: ${reason}` : reason];
+  });
+  return lines.length ? lines.join(". ") : null;
+}
+
 export async function dashboardFetch<T>(
   path: string,
   getToken: GetToken,
@@ -36,7 +49,7 @@ export async function dashboardFetch<T>(
     let detail = "Something went wrong. Try again.";
     try {
       const body = (await response.json()) as { detail?: unknown };
-      if (typeof body.detail === "string") detail = body.detail;
+      detail = describeProblems(body.detail) ?? detail;
     } catch {
       // keep the generic text
     }

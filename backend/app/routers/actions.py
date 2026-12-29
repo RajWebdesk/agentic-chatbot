@@ -18,10 +18,11 @@ from app.commerce.factory import get_commerce_adapter
 from app.db import get_db
 from app.deps import get_chat_session
 from app.models import Message, PendingAction
+from app.release import ReleasingRoute
 from app.schemas import ActionResultOut
 from app.sessions import ResolvedSession
 
-router = APIRouter(prefix="/api/actions")
+router = APIRouter(prefix="/api/actions", route_class=ReleasingRoute)
 NOT_FOUND = HTTPException(status_code=404, detail="Action not found")
 
 

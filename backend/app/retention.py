@@ -52,12 +52,17 @@ class Counts:
         return {k: v for k, v in self.__dict__.items() if k != "notes"}
 
 
+def _awaiting():
+    """A proposal the customer can still confirm. One that expired unanswered holds nothing back (D-101)."""
+    return and_(PendingAction.status == "pending", PendingAction.expires_at > func.now())
+
+
 def _unseen_by_merchant(session_column, conversation_column=None):
     """A condition: this session (or conversation) still has something the merchant has not dealt with."""
     open_support = exists().where(SupportRequest.status == "open", SupportRequest.session_id == session_column)
     unreviewed = exists().where(
         PendingAction.session_id == session_column,
-        or_(PendingAction.status == "pending", and_(PendingAction.status == "executed", PendingAction.reviewed_at.is_(None))),
+        or_(_awaiting(), and_(PendingAction.status == "executed", PendingAction.reviewed_at.is_(None))),
     )
     return or_(open_support, unreviewed)
 
@@ -81,7 +86,7 @@ def purge(db: Session, *, now: datetime | None = None, project_id: uuid.UUID | N
             ~exists().where(SupportRequest.conversation_id == Conversation.id, SupportRequest.status == "open"),
             ~exists().where(
                 PendingAction.conversation_id == Conversation.id,
-                or_(PendingAction.status == "pending", and_(PendingAction.status == "executed", PendingAction.reviewed_at.is_(None))),
+                or_(_awaiting(), and_(PendingAction.status == "executed", PendingAction.reviewed_at.is_(None))),
             ),
         )
         counts.conversations = db.execute(scoped(stmt, Conversation.project_id)).rowcount  # messages, usage, handled requests go with them

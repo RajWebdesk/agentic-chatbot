@@ -24,8 +24,9 @@ from app.access import Permission
 from app.db import get_db
 from app.deps import allowed_in_project, get_current_user_id
 from app.models import PendingAction, SupportRequest
+from app.release import ReleasingRoute
 
-router = APIRouter(prefix="/api/projects/{project_id}")
+router = APIRouter(prefix="/api/projects/{project_id}", route_class=ReleasingRoute)
 NOT_FOUND = HTTPException(status_code=404, detail="Request not found")
 RETURN_REQUEST = "return_request"
 

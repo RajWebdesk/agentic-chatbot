@@ -93,7 +93,9 @@ class MagentoClient:
         try:
             deadline = time.monotonic() + settings.store_total_timeout_seconds
             with self._http.stream(
-                method, url, params=params, headers=headers, timeout=timeout, follow_redirects=False,
+                method, url, params=params, timeout=timeout, follow_redirects=False,
+                # A kept connection is matched by ADDRESS, so another store on the same one could reuse it unchecked.
+                headers={**headers, "Connection": "close"},
                 extensions={"sni_hostname": self._host},  # the certificate is checked against the store's NAME
             ) as response:
                 received = bytearray()

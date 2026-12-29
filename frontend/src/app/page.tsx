@@ -5,7 +5,7 @@ export default function Home() {
   return (
     <main style={{ maxWidth: 640, margin: "4rem auto", padding: "0 1rem" }}>
       <h1>Central AI Commerce Assistant</h1>
-      <p>Phase 1: Project Foundation.</p>
+      <p>A shopping and support assistant for your online store. Sign in to set up your shop.</p>
       <StatusPanel />
       <p>
         <Link href="/chat">Open the chat</Link>

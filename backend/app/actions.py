@@ -17,6 +17,7 @@ moves no money and changes nothing in the store (D-085 question 4).
 
 import hashlib
 import json
+import logging
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -24,7 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from app.commerce.adapter import CommerceAdapter, CommerceError, order_adapter
@@ -34,7 +35,10 @@ from app import rls
 from app.models import PendingAction
 from app.returns import check_return_eligibility, order_snapshot
 
+logger = logging.getLogger(__name__)
+
 RETURN_REQUEST = "return_request"
+STUCK_AFTER_MINUTES = 5  # an "executing" row this old was abandoned by a failure or a restart
 MAX_REASON_CHARS = 300
 
 MESSAGES = {
@@ -45,6 +49,12 @@ MESSAGES = {
     "failed": "I could not confirm that the request was recorded, so please contact the store directly.",
     "executing": "That request is already being handled. Please wait a moment.",
     "closed": "That request is no longer open.",
+}
+_UNREADABLE = "the store could not be read"
+_ALREADY_SENT = "a request for this order was already sent"
+_REFUSALS = {
+    _UNREADABLE: "I could not reach the store to check this order, so I did not send the request. Please ask me again in a moment.",
+    _ALREADY_SENT: "A return request for this order has already been sent to the store's team. They will review it.",
 }
 
 
@@ -120,7 +130,14 @@ class ActionService:
             sent = db.scalar(
                 select(PendingAction.id).where(
                     PendingAction.project_id == project_id, PendingAction.kind == RETURN_REQUEST,
-                    PendingAction.order_number == number, PendingAction.status.in_(("executing", "executed")),
+                    PendingAction.order_number == number,
+                    or_(
+                        PendingAction.status == "executed",
+                        and_(
+                            PendingAction.status == "executing",
+                            PendingAction.updated_at > datetime.now(timezone.utc) - timedelta(minutes=STUCK_AFTER_MINUTES),
+                        ),
+                    ),
                 ).limit(1)
             )
             if sent is not None:  # otherwise one order could fill the team's list with the same request
@@ -208,20 +225,45 @@ class ActionService:
             row.history = [*row.history, _event("confirmed", "customer pressed Confirm")]
             kind, number, parameters, stored_hash = row.kind, row.order_number, dict(row.parameters), row.params_hash
         # (committed here: a concurrent confirm now sees "executing")
+        try:
+            return self._carry_out(project_id, session_id, action_id, kind, number, parameters, stored_hash, commerce_resolver)
+        except Exception as exc:  # whatever went wrong, never leave the request "executing" for ever
+            logger.error("a confirmed action failed (action=%s): %s", action_id, type(exc).__name__)
+            with self._scope() as db:
+                rls.use(db, project_id=project_id)
+                row = self._owned(db, project_id, session_id, action_id, lock=True)
+                if row.status != "executing":
+                    return self._settled(row)
+                row.status, row.history = "failed", [*row.history, _event("failed", type(exc).__name__)]
+            return Outcome("failed", MESSAGES["failed"])
 
+    def _carry_out(
+        self, project_id, session_id, action_id, kind, number, parameters, stored_hash, commerce_resolver
+    ) -> Outcome:
         # Step 2: revalidate against the store's CURRENT data.
         refusal = self._revalidate(project_id, session_id, kind, number, parameters, stored_hash, commerce_resolver)
         if refusal is not None:
-            return self._finish(project_id, session_id, action_id, "refused", refusal, None)
+            return self._refuse(project_id, session_id, action_id, refusal)
 
         # Step 3: execute. A return request only records itself for the store's team (nothing external, no money).
         result = {"recorded": True, "awaiting": "store team review"}
         # Step 4: read the result back before claiming anything.
         with self._scope() as db:
             rls.use(db, project_id=project_id)
-            row = self._owned(db, project_id, session_id, action_id, lock=True)
-            row.status, row.result = "executed", result
-            row.history = [*row.history, _event("executed", "recorded for the store team")]
+            # Two chats can each hold a proposal for one order: one at a time here, and only the first is recorded.
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"return:{project_id}:{number}"})
+            duplicate = db.scalar(
+                select(PendingAction.id).where(
+                    PendingAction.project_id == project_id, PendingAction.kind == kind, PendingAction.order_number == number,
+                    PendingAction.status == "executed", PendingAction.id != action_id,
+                ).limit(1)
+            )
+            if duplicate is None:
+                row = self._owned(db, project_id, session_id, action_id, lock=True)
+                row.status, row.result = "executed", result
+                row.history = [*row.history, _event("executed", "recorded for the store team")]
+        if duplicate is not None:
+            return self._refuse(project_id, session_id, action_id, _ALREADY_SENT)
         with self._scope() as db:
             rls.use(db, project_id=project_id)
             check = self._owned(db, project_id, session_id, action_id, lock=False)
@@ -241,7 +283,7 @@ class ActionService:
         try:
             order = order_adapter(commerce_resolver(project_id)).get_order(number)
         except CommerceError:
-            return "the store could not be read"
+            return _UNREADABLE
         if order is None:
             return "the order no longer exists"
         if order_snapshot(order) != parameters.get("order"):
@@ -250,13 +292,13 @@ class ActionService:
             return "the order is no longer eligible"
         return None
 
-    def _finish(self, project_id, session_id, action_id, status: str, detail: str, result: dict | None) -> Outcome:
+    def _refuse(self, project_id, session_id, action_id, detail: str) -> Outcome:
         with self._scope() as db:
             rls.use(db, project_id=project_id)
             row = self._owned(db, project_id, session_id, action_id, lock=True)
-            row.status, row.result = status, result
-            row.history = [*row.history, _event(status, detail)]
-        return Outcome(status, MESSAGES[status])
+            row.status = "refused"
+            row.history = [*row.history, _event("refused", detail)]
+        return Outcome("refused", _REFUSALS.get(detail, MESSAGES["refused"]))
 
     def _owned(self, db: Session, project_id, session_id, action_id, *, lock: bool) -> PendingAction:
         query = select(PendingAction).where(

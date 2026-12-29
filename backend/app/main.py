@@ -17,6 +17,7 @@ from app.errors import CatchAllErrorsMiddleware, register_error_handlers
 from app.logging_setup import RequestContextMiddleware
 from app.logging_setup import configure as configure_logging
 from app.models import ConnectionTest
+from app.release import ReleasingRoute
 from app.routers import actions, chat, insights, knowledge, me, projects, requests, session, store
 from app.security.headers import SecurityHeadersMiddleware
 from app.security.limits_http import RequestLimitsMiddleware
@@ -49,6 +50,7 @@ async def lifespan(_app: FastAPI):
 # The interactive API pages and the schema are a development aid; they are not served to the internet.
 _docs = {} if is_development(settings) else {"docs_url": None, "redoc_url": None, "openapi_url": None}
 app = FastAPI(title=settings.app_name, lifespan=lifespan, **_docs)
+app.router.route_class = ReleasingRoute  # for the routes defined here, such as /health/db (app/release.py)
 
 # Order matters: the middleware added LAST is the outermost. The catch-all must be added first
 # so it sits INSIDE the CORS layer: its safe 500 answers then carry CORS headers and the browser
@@ -88,7 +90,7 @@ app.include_router(store.router)
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
+async def health() -> dict[str, str]:
     """Basic health check: confirms the backend is running."""
     return {"status": "ok", "environment": settings.environment}
 

@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 
 from app.commerce.adapter import Capability
 from app.commerce.mock_data import RawProduct
+from app.commerce.matching import options_match
 from app.commerce.models import (
     InventoryInfo,
     Product,
@@ -145,7 +146,7 @@ class MockCommerceAdapter:
             return None
         product = self._to_product(raw)
         wanted = {k.lower(): v.lower() for k, v in (options or {}).items() if v}
-        matching = [v for v in product.variants if self._variant_matches(v, wanted)]
+        matching = [v for v in product.variants if options_match(v.options, wanted)]
         return InventoryInfo(
             product_id=product.id,
             product_title=product.title,
@@ -155,12 +156,6 @@ class MockCommerceAdapter:
         )
 
     # --- helpers ---
-
-    @staticmethod
-    def _variant_matches(variant: Variant, wanted: Mapping[str, str]) -> bool:
-        """True if the variant has every wanted option value (ignoring upper/lower case)."""
-        have = {k.lower(): v.lower() for k, v in variant.options.items()}
-        return all(have.get(key) == value for key, value in wanted.items())
 
     @staticmethod
     def _passes_filters(product: RawProduct, criteria: SearchCriteria) -> bool:

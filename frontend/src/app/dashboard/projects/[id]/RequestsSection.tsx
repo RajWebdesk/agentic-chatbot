@@ -45,11 +45,25 @@ export default function RequestsSection({ projectId }: { projectId: string }) {
     }
   }
 
-  if (problem) return <p role="alert">{problem}</p>;
-  if (support === null || returns === null) return <p>Loading…</p>;
+  const retry = (
+    <button type="button" className="btn-small" onClick={() => void load()}>
+      {problem ? "Try again" : "Refresh"}
+    </button>
+  );
+  if (support === null || returns === null)
+    return problem ? (
+      <>
+        <p role="alert">{problem}</p>
+        <div className="actions">{retry}</div>
+      </>
+    ) : (
+      <p>Loading…</p>
+    );
 
   return (
     <>
+      {problem && <p role="alert">{problem}</p>}
+      <div className="actions">{retry}</div>
       <h3>Customers who asked for a person ({support.length} open)</h3>
       {support.length === 0 ? (
         <p className="empty">Nothing waiting.</p>

@@ -16,8 +16,9 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.deps import get_current_user_id
 from app.models import User
+from app.release import ReleasingRoute
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", route_class=ReleasingRoute)
 
 
 class MeOut(BaseModel):

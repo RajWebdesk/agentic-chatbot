@@ -27,11 +27,11 @@ def verify_shopify_store(project_id: uuid.UUID, shop_domain: str, token: str) ->
         project_id=project_id, platform="shopify", shop_domain=domain, token_kind="storefront_private", token=token
     )
     try:
-        shop = ShopifyStorefrontClient(credentials).query("query { shop { name } }")["shop"]
-    except (CommerceError, KeyError, TypeError) as error:
+        name = ShopifyStorefrontClient(credentials).query("query { shop { name } }")["shop"].get("name")
+    except (CommerceError, KeyError, TypeError, AttributeError) as error:
         logger.info("store check failed (project=%s, shop=%s): %s", project_id, domain, type(error).__name__)
         raise StoreConnectionError(CANNOT_CONNECT) from None
-    return str(shop.get("name") or domain)
+    return str(name or domain)
 
 
 CANNOT_CONNECT_BIGCOMMERCE = (

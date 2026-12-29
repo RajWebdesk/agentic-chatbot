@@ -4,6 +4,8 @@ The agent's tools call only this interface. The mock store implements it now; th
 Shopify adapter (Phase 4) and later platforms implement the same one.
 """
 
+import functools
+import logging
 from collections.abc import Mapping
 from enum import StrEnum
 from typing import Protocol, runtime_checkable
@@ -17,6 +19,9 @@ from app.commerce.models import (
     SearchCriteria,
     SearchResult,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class Capability(StrEnum):
@@ -88,6 +93,20 @@ class StoreUnavailableError(CommerceError):
 class StoreAuthenticationError(StoreUnavailableError):
     """The store refused our credentials (revoked or wrong token). The merchant must
     reconnect the store; retrying will not help."""
+
+
+def reads_store(method):
+    """For adapter methods: an answer of the wrong shape is a store failure like any other, not a crash (D-101)."""
+
+    @functools.wraps(method)
+    def read(*args, **kwargs):
+        try:
+            return method(*args, **kwargs)
+        except (AttributeError, IndexError, KeyError, OverflowError, TypeError, ValueError) as error:
+            logger.exception("a store answer could not be read (%s)", method.__name__)
+            raise StoreUnavailableError("The store returned an unreadable answer.") from error
+
+    return read
 
 
 @runtime_checkable

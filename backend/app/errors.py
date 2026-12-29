@@ -10,6 +10,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.ai.types import AIServiceError, AITimeoutError, AIUnavailableError
@@ -17,6 +18,7 @@ from app.ai.types import AIServiceError, AITimeoutError, AIUnavailableError
 logger = logging.getLogger(__name__)
 
 UNEXPECTED_ERROR_ANSWER = "Something went wrong on our side. Please try again."
+BUSY_ANSWER = "The server is busy right now. Please try again in a moment."
 
 
 class CatchAllErrorsMiddleware:
@@ -75,6 +77,12 @@ def register_error_handlers(app: FastAPI) -> None:
         # place and the reason are sent back.
         problems = [{"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")} for e in exc.errors()]
         return JSONResponse(status_code=422, content={"detail": problems})
+
+    @app.exception_handler(PoolTimeoutError)
+    async def handle_database_busy(request: Request, exc: PoolTimeoutError) -> JSONResponse:
+        # Every database connection stayed in use for the whole wait: too much at once, not a fault in the request.
+        logger.error("no database connection became free (%s %s)", request.method, request.url.path)
+        return JSONResponse(status_code=503, content={"detail": BUSY_ANSWER}, headers={"Retry-After": "5"})
 
     @app.exception_handler(AIServiceError)
     async def handle_ai_error(request: Request, exc: AIServiceError) -> JSONResponse:

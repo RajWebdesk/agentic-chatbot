@@ -8,7 +8,8 @@ unpublished products and private merchant data are out of reach by design. The O
 import logging
 from collections.abc import Mapping
 
-from app.commerce.adapter import Capability, CartNotFoundError, CartRefusedError, StoreAuthenticationError
+from app.commerce.adapter import Capability, CartNotFoundError, CartRefusedError, StoreAuthenticationError, reads_store
+from app.commerce.matching import options_match
 from app.commerce.models import (
     MAX_CART_LINES,
     MAX_LINE_QUANTITY,
@@ -19,7 +20,6 @@ from app.commerce.models import (
     Product,
     SearchCriteria,
     SearchResult,
-    Variant,
     collect_options,
 )
 from app.commerce.shopify import carts, orders
@@ -35,6 +35,8 @@ from app.commerce.shopify.mapping import (
 )
 
 logger = logging.getLogger(__name__)
+
+PARTLY_CHANGED = "Only part of that cart change was made: the store refused the rest. Show the cart before trying again."
 
 _SEARCH = """
 query SearchProducts($query: String!, $first: Int!, $sortKey: ProductSortKeys!, $reverse: Boolean!) {
@@ -96,9 +98,11 @@ class ShopifyCommerceAdapter:
 
     # --- the CommerceAdapter contract ---
 
+    @reads_store
     def search_products(self, criteria: SearchCriteria) -> SearchResult:
         has_price_filter = criteria.min_price_minor is not None or criteria.max_price_minor is not None
-        words = search_words(criteria.query, criteria.category, drop_numbers=has_price_filter)
+        bounds = {str(v // 100) for v in (criteria.min_price_minor, criteria.max_price_minor) if v is not None}
+        words = search_words(criteria.query, criteria.category, drop_numbers=has_price_filter, price_numbers=bounds)
         first = min(criteria.limit * 2, 20)  # a few extra, in case filters remove some
         if criteria.sort == "relevance":
             sort_key, reverse = ("RELEVANCE" if words else "PRICE"), False
@@ -123,6 +127,7 @@ class ShopifyCommerceAdapter:
             more_available=has_next or len(matched) > criteria.limit,
         )
 
+    @reads_store
     def get_product(self, product_id: str) -> Product | None:
         if not PRODUCT_GID.fullmatch(product_id):
             return None  # not a Shopify product id: do not even ask the store
@@ -131,6 +136,7 @@ class ShopifyCommerceAdapter:
             return None  # unknown, unpublished or not visible to the storefront
         return to_product(node, self._client.shop_domain, expose_quantities=self._expose_quantities)
 
+    @reads_store
     def check_inventory(
         self, product_id: str, options: Mapping[str, str] | None = None
     ) -> InventoryInfo | None:
@@ -138,23 +144,26 @@ class ShopifyCommerceAdapter:
         if product is None:
             return None
         wanted = {k.lower(): v.lower() for k, v in (options or {}).items() if v}
-        matching = [v for v in product.variants if _variant_matches(v, wanted)]
+        matching = [v for v in product.variants if options_match(v.options, wanted)]
         return InventoryInfo(
             product_id=product.id,
             product_title=product.title,
             in_stock=any(v.in_stock for v in matching),
             variants=matching,
             available_options=collect_options(product.variants),
+            variants_truncated=product.variants_truncated,
         )
 
     # --- carts (Phase 9, task 9.8): the Storefront API cart; the customer pays on Shopify's own checkout page ---
 
+    @reads_store
     def get_cart(self, cart_id: str) -> Cart | None:
         if not carts.CART_GID.fullmatch(cart_id):
             return None  # not a Shopify cart id: do not even ask the store
         node = self._client.query(carts.GET_CART, {"id": cart_id}).get("cart")
         return carts.map_cart(node) if node else None
 
+    @reads_store
     def create_cart(self, changes: list[CartChange]) -> Cart:
         if not changes or any(change.op != "add" for change in changes):
             raise CartRefusedError("A new cart can only be started by adding items.")
@@ -162,6 +171,7 @@ class ShopifyCommerceAdapter:
         lines = [{"merchandiseId": c.variant_id, "quantity": c.quantity} for c in changes]
         return self._cart_from(self._client.query(carts.CREATE_CART, {"lines": lines}), "cartCreate")
 
+    @reads_store
     def change_cart(self, cart_id: str, changes: list[CartChange]) -> Cart:
         current = self.get_cart(cart_id)
         if current is None:
@@ -172,12 +182,20 @@ class ShopifyCommerceAdapter:
         removes = [c.line_id for c in changes if c.op == "remove"]
         updates = [{"id": c.line_id, "quantity": c.quantity} for c in changes if c.op == "set_quantity"]
         adds = [{"merchandiseId": c.variant_id, "quantity": c.quantity} for c in changes if c.op == "add"]
-        if removes:
-            result = self._cart_from(self._client.query(carts.REMOVE_LINES, {"id": cart_id, "ids": removes}), "cartLinesRemove")
-        if updates:
-            result = self._cart_from(self._client.query(carts.UPDATE_LINES, {"id": cart_id, "lines": updates}), "cartLinesUpdate")
-        if adds:
-            result = self._cart_from(self._client.query(carts.ADD_LINES, {"id": cart_id, "lines": adds}), "cartLinesAdd")
+        done = False
+        try:
+            if removes:
+                result = self._cart_from(self._client.query(carts.REMOVE_LINES, {"id": cart_id, "ids": removes}), "cartLinesRemove")
+                done = True
+            if updates:
+                result = self._cart_from(self._client.query(carts.UPDATE_LINES, {"id": cart_id, "lines": updates}), "cartLinesUpdate")
+                done = True
+            if adds:
+                result = self._cart_from(self._client.query(carts.ADD_LINES, {"id": cart_id, "lines": adds}), "cartLinesAdd")
+        except CartRefusedError as exc:
+            if done:
+                raise CartRefusedError(PARTLY_CHANGED) from exc
+            raise
         return result  # what the store answered after the last change: its own view, not what we asked for
 
     def _check_resulting_cart(self, current: Cart | None, changes: list[CartChange]) -> None:
@@ -247,11 +265,6 @@ class ShopifyCommerceAdapter:
         return data.get("node")
 
 
-def _variant_matches(variant: Variant, wanted: Mapping[str, str]) -> bool:
-    have = {k.lower(): v.lower() for k, v in variant.options.items()}
-    return all(have.get(key) == value for key, value in wanted.items())
-
-
 class ShopifyOrdersAdapter(ShopifyCommerceAdapter):
     """The Shopify adapter plus order lookup, for a project whose connection also holds the order-reading Admin token.
 
@@ -266,6 +279,7 @@ class ShopifyOrdersAdapter(ShopifyCommerceAdapter):
     def capabilities(self) -> frozenset[Capability]:
         return super().capabilities | {Capability.ORDER_LOOKUP, Capability.SHIPMENT_TRACKING}
 
+    @reads_store
     def find_order(self, order_number: str, contact: str) -> Order | None:
         query = orders.search_text(order_number)
         if query is None:
@@ -275,6 +289,7 @@ class ShopifyOrdersAdapter(ShopifyCommerceAdapter):
         owned = orders.pick_owned_order(nodes, order_number, contact)
         return orders.map_order(owned, with_shipments=True) if owned else None
 
+    @reads_store
     def get_order(self, order_number: str) -> Order | None:
         query = orders.search_text(order_number)
         if query is None:

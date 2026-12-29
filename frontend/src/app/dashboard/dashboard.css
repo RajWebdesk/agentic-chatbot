@@ -165,6 +165,10 @@
   border-collapse: collapse;
 }
 
+.dash td select {
+  min-width: 7rem;
+}
+
 :where(.dash) th {
   padding: 0.6rem 0.75rem;
   border-bottom: 1px solid var(--border);
@@ -246,6 +250,8 @@
 
 .topbar-group {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: 1.25rem;
 }
@@ -410,6 +416,9 @@
 
 .panel {
   display: grid;
+  /* a wide table or form scrolls inside its card instead of pushing the page sideways */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 1rem;
 }
 
@@ -420,6 +429,8 @@
 
 .card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 1rem;
   padding: 1.5rem;
   border: 1px solid var(--border);
@@ -699,6 +710,29 @@
 
   .sidenav-title {
     display: none;
+  }
+
+  .account-email {
+    display: none;
+  }
+
+  .card {
+    padding: 1rem;
+  }
+
+  /* the team table fits a phone: long addresses wrap */
+  .dash th,
+  .dash td {
+    padding-inline: 0.3rem;
+  }
+
+  .dash td:first-child {
+    overflow-wrap: anywhere;
+  }
+
+  .dash td select {
+    min-width: 5.5rem;
+    padding-inline: 0.35rem;
   }
 
   .form-grid,

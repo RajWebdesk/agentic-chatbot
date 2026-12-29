@@ -127,9 +127,12 @@ def check_message_allowed(db: Session, project_id: uuid.UUID, session_id: uuid.U
         if (limit := settings.limit_messages_per_project_day) and _attempts(db, project_id, _since(days=1)) >= limit:
             raise _too_many(BUSY_TODAY, 3600)
         check_ai_budget(db, project_id)
-        if limit := settings.limit_messages_per_address_day:
+        per_day, per_minute = settings.limit_messages_per_address_day, settings.limit_messages_per_address_minute
+        if per_day or per_minute:
             address = db.scalar(select(VisitorSession.client_hash).where(VisitorSession.id == session_id, VisitorSession.project_id == project_id))
-            if address and _address_attempts(db, project_id, address, _since(days=1)) >= limit:
+            if address and per_minute and _address_attempts(db, project_id, address, _since(minutes=1)) >= per_minute:
+                raise _too_many(SLOW_DOWN, 30)
+            if address and per_day and _address_attempts(db, project_id, address, _since(days=1)) >= per_day:
                 raise _too_many(BUSY_TODAY, 3600)
     except HTTPException:
         db.rollback()  # frees the lock at once, not when the request is torn down

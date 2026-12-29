@@ -49,6 +49,9 @@ _LIMIT_REACHED_NOTE = (
     "that is not enough, say so honestly and suggest what they could ask next."
 )
 _MAX_RECORDED_ARGUMENT_CHARS = 2000
+CART_CHANGED_TEXT = (
+    "Your cart was changed, but I could not finish my reply. Please check the cart before asking me to change it again."
+)
 GROUNDING_FALLBACK_TEXT = (
     "I'm sorry, I couldn't confirm the prices or links in my answer, so I won't guess. "
     "Please ask again, or ask about one product at a time."
@@ -114,8 +117,19 @@ def build_agent_graph(ai: AIService, registry: ToolRegistry, context: ToolContex
     max_rounds = settings.agent_max_tool_rounds
     max_calls = settings.agent_max_calls_per_round
 
+    def changed_the_cart(executions: list[ToolExecution]) -> bool:
+        """The store's cart was really changed (not the browser cart, which only changes when the reply reaches it)."""
+        return context.browser_cart is None and any(e.tool_name == "change_cart" and e.result.ok for e in executions)
+
     def call_model(state: AgentState) -> dict[str, Any]:
-        response = ai.generate(state["messages"], tool_definitions)
+        try:
+            response = ai.generate(state["messages"], tool_definitions)
+        except AIServiceError:
+            if not changed_the_cart(state["executions"]):
+                raise
+            # Failing the turn would hide the change, and "try again" would make it twice (D-101).
+            logger.warning("the AI failed after the cart was changed; saying so instead of failing")
+            return {"pending_calls": [], "text": CART_CHANGED_TEXT, "stopped_early": True}
         usage = response.usage
         assistant = ChatMessage("assistant", response.text or "", tool_calls=response.tool_calls)
         return {
@@ -166,7 +180,12 @@ def build_agent_graph(ai: AIService, registry: ToolRegistry, context: ToolContex
         truncated = state["truncated"]
         usage_in, usage_out = state["input_tokens"], state["output_tokens"]
         # No tools are offered now, so a well-behaved AI can only answer in text.
-        response = ai.generate(messages, ())
+        try:
+            response = ai.generate(messages, ())
+        except AIServiceError:
+            if not changed_the_cart(executions):
+                raise
+            return {"messages": messages, "executions": executions, "pending_calls": [], "text": CART_CHANGED_TEXT, "stopped_early": True}
         if response.usage:
             usage_in += response.usage.input_tokens
             usage_out += response.usage.output_tokens
@@ -286,10 +305,12 @@ def _check_answer(
     earlier_answers = [m.content for m in history if m.role == "assistant"]
     customer_messages = [m.content for m in history if m.role == "user"] + [user_message]
 
+    done = frozenset(e.tool_name for e in final["executions"] if e.result.ok)
+
     def violations_in(candidate: str) -> list[str]:
         found = check_grounding(
             candidate, tool_results=tool_text, earlier_answers=earlier_answers, customer_messages=customer_messages,
-            store_facts=store_facts,
+            store_facts=store_facts, done=done,
         )
         return [violation.detail for violation in found]
 

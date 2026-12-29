@@ -186,6 +186,18 @@ def _payment(order: dict[str, Any]) -> str:
     return _PAYMENT.get(str(order.get("payment_status") or "").strip().lower(), "unknown")
 
 
+def _fulfilment(order: dict[str, Any], status_id: int | None) -> str:
+    """By status, and otherwise by what was actually sent: a refunded order may well have been shipped."""
+    if status_id in _FULFILLED:
+        return "fulfilled"
+    if status_id in _PARTIAL:
+        return "partial"
+    shipped, total = _int(order.get("items_shipped")) or 0, _int(order.get("items_total")) or 0
+    if shipped > 0:
+        return "fulfilled" if shipped >= total > 0 else "partial"
+    return "unfulfilled"
+
+
 def map_shipments(raw: Any) -> list[Shipment]:
     shipments = []
     for item in raw if isinstance(raw, list) else []:
@@ -219,7 +231,7 @@ def map_order(order: Any, products: Any, shipments: Any) -> Order:
             lines.append(OrderLine(title=title, quantity=quantity))
     return Order(
         number=str(order["id"]), placed_at=_placed_at(order.get("date_created")), cancelled=status_id in _CANCELLED,
-        fulfilment="fulfilled" if status_id in _FULFILLED else "partial" if status_id in _PARTIAL else "unfulfilled",
+        fulfilment=_fulfilment(order, status_id),
         payment=_payment(order), currency=currency, total_minor=total, lines=lines, shipments=map_shipments(shipments),
     )
 

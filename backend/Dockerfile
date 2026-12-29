@@ -50,6 +50,9 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload
 # (app/startup_checks.py) refuses to start if they are unsafe.
 FROM base AS production
 
+# Test and development tools are not needed to run the service: take them out of the image.
+RUN uv sync --frozen --no-dev --no-install-project
+
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app \
     && mkdir -p /app/uploads/knowledge \
     && chown -R app:app /app/uploads

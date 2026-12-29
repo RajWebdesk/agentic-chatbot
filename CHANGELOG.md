@@ -4,6 +4,13 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
+### Fixed and hardened (2026-12-30; D-101, no migration)
+- The server no longer stalls when many requests arrive at once.
+- The assistant no longer says it did something that did not happen; store errors are no longer read as "not found".
+- Sizes and colours are matched however the store writes them; half-done cart changes and unchecked variants are reported honestly.
+- New limits per address and per project; removing a website ends its open chats; disconnecting a store forgets its order token.
+- Dashboard: unsaved typing is kept, refused saves show why, access changes ask first, better layout on phones.
+
 ### Fixed and hardened (2026-12-28; D-099, no migration)
 - The assistant is told the names of the uploaded documents, so it searches them for questions that do not sound like shopping (D-100).
 - The dashboard waits 70 seconds, not 15, so a sleeping free backend no longer shows "Could not reach the server"; uploads wait 5 minutes.

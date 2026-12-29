@@ -16,6 +16,7 @@ from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from app.commerce.adapter import StoreUnavailableError
 from app.commerce.contact import contact_matches, normalize_order_number
 from app.commerce.models import Order, OrderLine, Shipment
 
@@ -33,7 +34,7 @@ query LookUpOrder($query: String!) {
       email
       phone
       currentTotalPriceSet { shopMoney { amount currencyCode } }
-      lineItems(first: 25) { nodes { title variantTitle quantity } }
+      lineItems(first: 100) { nodes { title variantTitle quantity } }
       fulfillments(first: 10) {
         displayStatus
         estimatedDeliveryAt
@@ -110,14 +111,16 @@ def _shipments(fulfillments: list[dict]) -> list[Shipment]:
 
 def map_order(node: dict[str, Any], *, with_shipments: bool) -> Order:
     money = (node.get("currentTotalPriceSet") or {}).get("shopMoney") or {}
+    if not money.get("currencyCode") or money.get("amount") in (None, "") or not node.get("createdAt"):
+        raise StoreUnavailableError("The store returned an unreadable order.")  # never a made-up total of zero
     return Order(
         number=normalize_order_number(str(node["name"])),
         placed_at=_when(node["createdAt"]),
         cancelled=bool(node.get("cancelledAt")),
         fulfilment=_FULFILMENT.get(str(node.get("displayFulfillmentStatus") or ""), "unfulfilled"),
         payment=_PAYMENT.get(str(node.get("displayFinancialStatus") or ""), "unknown"),
-        currency=str(money.get("currencyCode") or "INR"),
-        total_minor=_to_minor(money.get("amount") or "0"),
+        currency=str(money["currencyCode"]),
+        total_minor=_to_minor(money["amount"]),
         lines=[
             OrderLine(title=str(line.get("title") or "Item"), variant_title=(line.get("variantTitle") or None), quantity=max(1, int(line.get("quantity") or 1)))
             for line in ((node.get("lineItems") or {}).get("nodes") or [])

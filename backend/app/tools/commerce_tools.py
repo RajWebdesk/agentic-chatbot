@@ -78,6 +78,8 @@ def search_products(args: SearchProductsArgs, context: ToolContext) -> dict[str,
     )
     result = adapter.search_products(criteria)
     data = result.model_dump(mode="json")
+    if result.more_available:
+        del data["total_matches"]  # only the page that was read was counted: it is not the shop's total (D-101)
     notes: list[str] = [sort_note] if sort_note else []
     if not result.products:
         notes.append(
@@ -137,7 +139,13 @@ def check_inventory(args: CheckInventoryArgs, context: ToolContext) -> dict[str,
     if info is None:
         raise ToolNotFoundError("No product with that id. Use search_products to find valid ids.")
     data = _cap_variants(info.model_dump(mode="json"))
-    if options and not info.variants:
+    if options and not info.variants and info.variants_truncated:
+        del data["in_stock"]
+        data["note"] = (
+            "This product has more variants than could be read, so that combination could NOT be checked. Do not say it "
+            "does not exist or is out of stock: send the customer to the product page."
+        )
+    elif options and not info.variants:
         data["note"] = (
             "That combination does not exist for this product. available_options lists the "
             "sizes and colours that do."

@@ -10,10 +10,11 @@ Written against the documentation, NOT yet against a real sandbox store: the fie
 import logging
 from collections.abc import Mapping
 
-from app.commerce.adapter import Capability, CartNotFoundError, CartRefusedError, StoreUnavailableError
+from app.commerce.adapter import Capability, CartNotFoundError, CartRefusedError, StoreUnavailableError, reads_store
 from app.commerce.bigcommerce import mapping
 from app.commerce.bigcommerce.client import BigCommerceClient
 from app.commerce.contact import contact_matches
+from app.commerce.matching import options_match
 from app.commerce.models import (
     MAX_CART_LINES,
     MAX_LINE_QUANTITY,
@@ -24,7 +25,6 @@ from app.commerce.models import (
     Product,
     SearchCriteria,
     SearchResult,
-    Variant,
     collect_options,
 )
 
@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 CART_INCLUDE = "redirect_urls,line_items.physical_items.options"
 PRODUCT_INCLUDE = "variants,primary_image"
 _CART_REFUSAL = "The store did not accept that cart change."
+_PARTLY_CHANGED = "Only part of that cart change was made: the store refused the rest. Show the cart before trying again."
 
 
 class BigCommerceAdapter:
@@ -86,6 +87,7 @@ class BigCommerceAdapter:
 
     # ---------------------------------------------------------------- the product contract
 
+    @reads_store
     def search_products(self, criteria: SearchCriteria) -> SearchResult:
         currency, address = self._store()
         params: dict = {"include": PRODUCT_INCLUDE, "is_visible": "true", "limit": min(criteria.limit * 2, 20)}
@@ -113,6 +115,7 @@ class BigCommerceAdapter:
             more_available=len(matched) > criteria.limit or (isinstance(total, int) and total > len(data["data"])),
         )
 
+    @reads_store
     def get_product(self, product_id: str) -> Product | None:
         node = self._product_node(product_id)
         if node is None:
@@ -120,15 +123,17 @@ class BigCommerceAdapter:
         currency, address = self._store()
         return mapping.to_product(node, address, currency, expose_quantities=self._expose_quantities)
 
+    @reads_store
     def check_inventory(self, product_id: str, options: Mapping[str, str] | None = None) -> InventoryInfo | None:
         product = self.get_product(product_id)
         if product is None:
             return None
         wanted = {k.lower(): v.lower() for k, v in (options or {}).items() if v}
-        matching = [v for v in product.variants if _variant_matches(v, wanted)]
+        matching = [v for v in product.variants if options_match(v.options, wanted)]
         return InventoryInfo(
             product_id=product.id, product_title=product.title, in_stock=any(v.in_stock for v in matching),
             variants=matching, available_options=collect_options(product.variants),
+            variants_truncated=product.variants_truncated,
         )
 
     # ---------------------------------------------------------------- orders and shipments
@@ -148,7 +153,7 @@ class BigCommerceAdapter:
 
     def _finish_order(self, raw: dict) -> Order:
         order_id = str(raw["id"])
-        products = self._list(f"v2/orders/{order_id}/products")
+        products = self._list(f"v2/orders/{order_id}/products", limit=250)
         shipments = self._list(f"v2/orders/{order_id}/shipments")
         try:
             return mapping.map_order(raw, products, shipments)
@@ -156,6 +161,7 @@ class BigCommerceAdapter:
             logger.error("A BigCommerce order could not be read")
             raise StoreUnavailableError("The store returned an unreadable order.") from exc
 
+    @reads_store
     def find_order(self, order_number: str, contact: str) -> Order | None:
         found = self._read_order(order_number)
         if found is None:
@@ -166,6 +172,7 @@ class BigCommerceAdapter:
             return None  # wrong contact and unknown order look the same
         return self._finish_order(raw)
 
+    @reads_store
     def get_order(self, order_number: str) -> Order | None:
         found = self._read_order(order_number)
         return self._finish_order(found[0]) if found else None
@@ -191,6 +198,7 @@ class BigCommerceAdapter:
             logger.error("A BigCommerce cart could not be read")
             raise StoreUnavailableError("The store returned an unreadable cart.") from exc
 
+    @reads_store
     def get_cart(self, cart_id: str) -> Cart | None:
         if not mapping.CART_ID.fullmatch(cart_id):
             return None  # not a BigCommerce cart id: do not even ask the store
@@ -201,6 +209,7 @@ class BigCommerceAdapter:
             raise StoreUnavailableError("The store could not answer that request.")
         return self._to_cart(payload)
 
+    @reads_store
     def create_cart(self, changes: list[CartChange]) -> Cart:
         if not changes or any(change.op != "add" for change in changes):
             raise CartRefusedError("A new cart can only be started by adding items.")
@@ -210,6 +219,7 @@ class BigCommerceAdapter:
             raise CartRefusedError(_CART_REFUSAL)
         return self._to_cart(payload)
 
+    @reads_store
     def change_cart(self, cart_id: str, changes: list[CartChange]) -> Cart:
         current = self.get_cart(cart_id)
         if current is None:
@@ -217,10 +227,12 @@ class BigCommerceAdapter:
         self._check_resulting_cart(current, changes)
         lines = {line.line_id: line for line in current.lines}
         base = f"v3/carts/{cart_id}"
+        done = 0
         for change in (c for c in changes if c.op == "remove"):
             status, _ = self._client.request("DELETE", f"{base}/items/{_item_id(change.line_id)}")
             if status not in (200, 204):
-                raise CartRefusedError(_CART_REFUSAL)
+                raise CartRefusedError(_PARTLY_CHANGED if done else _CART_REFUSAL)
+            done += 1
         for change in (c for c in changes if c.op == "set_quantity"):
             line = lines[change.line_id]
             product_id, variant_id = line.variant_id.split(":")
@@ -229,12 +241,13 @@ class BigCommerceAdapter:
                 body={"line_item": {"quantity": change.quantity, "product_id": int(product_id), "variant_id": int(variant_id)}},
             )
             if status != 200:
-                raise CartRefusedError(_CART_REFUSAL)
+                raise CartRefusedError(_PARTLY_CHANGED if done else _CART_REFUSAL)
+            done += 1
         adds = [c for c in changes if c.op == "add"]
         if adds:
             status, _ = self._client.request("POST", f"{base}/items", body={"line_items": [_line(c) for c in adds]})
             if status not in (200, 201):
-                raise CartRefusedError(_CART_REFUSAL)
+                raise CartRefusedError(_PARTLY_CHANGED if done else _CART_REFUSAL)
         # Read back: the answer is what the store holds now. BigCommerce deletes a cart whose last item was removed.
         after = self.get_cart(cart_id)
         return after if after is not None else Cart(id=cart_id, currency=current.currency, lines=[], checkout_url=None)
@@ -293,8 +306,3 @@ def _item_id(line_id: str | None) -> str:
     if not line_id or not mapping.CART_ID.fullmatch(line_id):
         raise CartRefusedError("That item is not in the cart.")
     return line_id
-
-
-def _variant_matches(variant: Variant, wanted: Mapping[str, str]) -> bool:
-    have = {k.lower(): v.lower() for k, v in variant.options.items()}
-    return all(have.get(key) == value for key, value in wanted.items())

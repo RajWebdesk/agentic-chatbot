@@ -11,14 +11,14 @@ import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import rls
 from app.config import settings
 from app.limits import lock_until_commit
-from app.models import Project, ProjectMember, ProjectOrigin, ProjectSettings, new_widget_id
+from app.models import Project, ProjectMember, ProjectOrigin, ProjectSettings, VisitorSession, new_widget_id
 
 # The settings columns a caller may change (project_id and updated_at are never taken from a caller).
 SETTINGS_FIELDS = (
@@ -184,6 +184,13 @@ def remove_origin(db: Session, project_id: uuid.UUID, origin_id: int) -> bool:
     row = db.scalar(select(ProjectOrigin).where(ProjectOrigin.id == origin_id, ProjectOrigin.project_id == project_id))
     if row is None:
         return False
+    # Chats already open on that website end too, not only new ones (D-101).
+    db.execute(
+        update(VisitorSession)
+        .where(VisitorSession.project_id == project_id, VisitorSession.origin == row.origin, VisitorSession.expires_at > func.now())
+        .values(expires_at=func.greatest(func.now() - text("interval '1 second'"), VisitorSession.created_at + text("interval '1 microsecond'")))
+        .execution_options(synchronize_session=False)
+    )
     db.delete(row)
     db.flush()
     return True

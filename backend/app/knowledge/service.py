@@ -15,7 +15,7 @@ import logging
 import threading
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -53,7 +53,12 @@ def ingest_document(
     )
     if already is not None:
         raise _DUPLICATE
+    if limit := settings.limit_documents_per_project:
+        held = db.scalar(select(func.count()).select_from(KnowledgeDocument).where(KnowledgeDocument.project_id == project_id))
+        if held >= limit:
+            raise DocumentError("too_many_documents", f"This project already has {held} documents. Delete one before adding another (the limit is {limit}).")
 
+    db.commit()  # no connection is held while the file is read and embedded, which can take minutes
     with _READING:
         text = extract_text(upload, data)
         chunks = chunk_text(

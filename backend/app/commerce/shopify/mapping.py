@@ -196,21 +196,21 @@ def to_product(node: Any, domain: str, *, expose_quantities: bool) -> Product | 
 
 
 def search_words(
-    query: str | None, category: str | None = None, *, drop_numbers: bool = False
+    query: str | None, category: str | None = None, *, drop_numbers: bool = False, price_numbers: set[str] | None = None
 ) -> list[str]:
     """Plain keywords for the search, with every special character, operator and filler word
     removed, so a customer's (or the AI's) text can never change the meaning of the query.
 
     `drop_numbers` removes bare numbers. It is used when a price filter is given, because a
     leftover "2000" from "under 2000 rupees" would otherwise be required as a search word and
-    match nothing."""
+    match nothing. With `price_numbers`, only those numbers are removed: the 15 of "iphone 15" stays."""
     words: list[str] = []
     for source in (query or "", category or ""):
-        for word in _WORD.findall(source.lower()):
+        for word in _WORD.findall(re.sub(r"(?<=\d),(?=\d)", "", source.lower())):
             word = word[:MAX_WORD_CHARS]
             if word in _OPERATORS or word in _STOPWORDS or word in words:
                 continue
-            if drop_numbers and word.isdigit():
+            if drop_numbers and word.isdigit() and (price_numbers is None or word in price_numbers):
                 continue
             words.append(word)
     return words[:MAX_SEARCH_WORDS]

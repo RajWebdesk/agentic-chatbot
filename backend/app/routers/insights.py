@@ -25,8 +25,9 @@ from app.config import settings
 from app.db import get_db
 from app.deps import allowed_in_project
 from app.models import Conversation, Message, ProjectSettings, ToolCall, UsageRecord
+from app.release import ReleasingRoute
 
-router = APIRouter(prefix="/api/projects/{project_id}")
+router = APIRouter(prefix="/api/projects/{project_id}", route_class=ReleasingRoute)
 
 PREVIEW_CHARS = 140
 

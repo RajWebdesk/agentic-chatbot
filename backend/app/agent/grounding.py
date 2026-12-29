@@ -32,18 +32,34 @@ from app.tools.executor import ToolExecution
 # "Rs", "INR" and "USD" only count as a currency when they are a separate word: otherwise the end
 # of "orders 2 working days" would be read as "Rs 2". "$" counts anywhere ("US$600" too).
 # Group 1 is the currency marker, group 2 the number.
-_AMOUNT = re.compile(r"(₹|\$|€|£|(?<![A-Za-z])(?:Rs\.?|INR|USD|EUR|GBP|AED|CAD|AUD|SGD))\s?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
+_AMOUNT = re.compile(r"(₹|\$|€|£|(?<![A-Za-z])(?:Rs\.?|INR|USD|EUR|GBP|AED|CAD|AUD|SGD|CHF|SEK|NOK|DKK|NZD|JPY|CNY|HKD|ZAR|BRL|MXN|PLN|SAR|QAR|KWD|MYR|THB|IDR|VND|KRW|NPR|LKR|BDT|PKR))\s?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
 # The same written after the number: "600 dollars", "5€", "999 INR". Group 1 is the number, group 2 the currency.
-_AMOUNT_AFTER = re.compile(r"(?<![\w.,])(\d[\d,]*(?:\.\d+)?)\s?(€|£|₹|(?:rupees?|dollars?|euros?|INR|USD|EUR|GBP|AED|CAD|AUD|SGD)(?![A-Za-z]))", re.IGNORECASE)
+_AMOUNT_AFTER = re.compile(r"(?<![\w.,])(\d[\d,]*(?:\.\d+)?)\s?(€|£|₹|(?:rupees?|dollars?|euros?|INR|USD|EUR|GBP|AED|CAD|AUD|SGD|CHF|SEK|NOK|DKK|NZD|JPY|CNY|HKD|ZAR|BRL|MXN|PLN|SAR|QAR|KWD|MYR|THB|IDR|VND|KRW|NPR|LKR|BDT|PKR)(?![A-Za-z]))", re.IGNORECASE)
 _CURRENCY_OF_MARKER = {
     "₹": "INR", "rs": "INR", "rs.": "INR", "inr": "INR", "rupee": "INR", "rupees": "INR", "$": "USD", "usd": "USD", "dollar": "USD",
     "dollars": "USD", "€": "EUR", "eur": "EUR", "euro": "EUR", "euros": "EUR", "£": "GBP", "gbp": "GBP", "aed": "AED", "cad": "CAD",
     "aud": "AUD", "sgd": "SGD",
+    **{code.lower(): code for code in "CHF SEK NOK DKK NZD JPY CNY HKD ZAR BRL MXN PLN SAR QAR KWD MYR THB IDR VND KRW NPR LKR BDT PKR".split()},
 }
+# Claims that something was DONE. A cart changes only when the cart tool says so, and the assistant cannot send a return,
+# refund or cancellation at all (only the customer's Confirm button does), so an unbacked claim is as bad as a made-up price.
+_CART_CLAIM = re.compile(
+    r"\b(?:i(?:'ve| have)?(?: now| just| already)? (?:added|removed|updated|put)\b[^.!?\n]{0,80}\b(?:cart|bag|basket)\b|"
+    r"(?:has|have) been (?:added to|removed from|updated in) (?:your|the) (?:shopping )?(?:cart|bag|basket)\b)",
+    re.IGNORECASE,
+)
+_SENT_CLAIM = re.compile(
+    r"\b(?:i(?:'ve| have)?(?: now| just| already)? (?:sent|submitted|placed|processed|issued|cancell?ed|refunded)\b"
+    r"[^.!?\n]{0,60}\b(?:return|refund|exchange|order)\b|"
+    r"(?:your|the) (?:return|refund|exchange|cancellation)(?: request)? (?:has been|was|is now) "
+    r"(?:sent|submitted|placed|processed|approved|issued|completed)\b)",
+    re.IGNORECASE,
+)
+_CONDITIONAL = re.compile(r"\b(?:once|after|if|when|until|before|whether)\b", re.IGNORECASE)
 # A number the CUSTOMER typed may be repeated only when the sentence is about their budget or denies it, never to state a price.
 _BUDGET_TALK = re.compile(
-    r"\b(?:under|below|within|budget|less|more|over|above|around|upto|up to|between|range|max(?:imum)?|min(?:imum)?|not|no|cannot|"
-    r"can't|don't|unable|kam|tak|andar|neeche|upar|nahi|nahin)\b|n't\b",
+    r"\b(?:under|below|within|budget|less|more|over|above|around|upto|up to|between|range|max(?:imum)?|min(?:imum)?|not|cannot|"
+    r"can't|don't|unable|no(?= (?:\w+ ){0,2}?(?:products?|items?|options?|results?|matches|one|ones)\b)|kam|tak|andar|neeche|upar|nahi|nahin)\b|n't\b",
     re.IGNORECASE,
 )
 _URL = re.compile(r"https?://[^\s)>\]\"']+")
@@ -56,7 +72,7 @@ _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 @dataclass(frozen=True)
 class Violation:
-    kind: str  # "price", "currency" or "link"
+    kind: str  # "price", "currency", "link" or "action"
     detail: str  # short and safe to put in a log or a correction request
 
     def __str__(self) -> str:
@@ -116,6 +132,7 @@ def check_grounding(
     earlier_answers: Sequence[str] = (),
     customer_messages: Sequence[str] = (),
     store_facts: str = "",
+    done: frozenset[str] | None = None,
 ) -> list[Violation]:
     """Everything in `answer` that it had no source for. Empty means the answer is grounded."""
     known_text = " ".join([tool_results, *earlier_answers, store_facts])
@@ -153,4 +170,24 @@ def check_grounding(
     for url in dict.fromkeys(answer_urls(answer)):  # each address once, in order
         if url not in known_links:
             violations.append(Violation("link", f"the link {url} does not appear in any tool result"))
+    if done is not None:  # the names of the tools that succeeded for this message
+        violations.extend(_unbacked_claims(plain.replace("\u2019", "'"), known_text, done))
     return violations
+
+
+def _unbacked_claims(answer: str, known_text: str, done: frozenset[str]) -> list[Violation]:
+    """Claims of a finished action with no successful tool behind them. Quoting a policy or an earlier answer is fine."""
+    checks = (
+        (_CART_CLAIM, {"change_cart"}, "the cart was not changed: no tool did that, so do not say it was"),
+        (_SENT_CLAIM, {"lookup_order", "request_human_help"}, "nothing was sent or processed: no tool did that, so do not say it was"),
+    )
+    found = []
+    for claim, tools, detail in checks:
+        if done & tools or claim.search(known_text):
+            continue
+        for sentence in re.split(r"(?<=[.!?])\s+|\n", answer):
+            match = claim.search(sentence)
+            if match and not _CONDITIONAL.search(sentence[: match.start()]):
+                found.append(Violation("action", detail))
+                break
+    return found

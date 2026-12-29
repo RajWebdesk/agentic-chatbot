@@ -34,6 +34,9 @@ export default function ProjectsPanel() {
     setProblem(null);
     try {
       const created = await api<ProjectDetail>("/api/projects", jsonInit("POST", { name: name.trim() }));
+      setName(""); // this page stays alive behind the next one, so leave the form ready for the way back
+      setBusy(false);
+      setProjects((current) => (current ? [...current, { ...created, my_role: "owner" }] : current));
       router.push(`/dashboard/projects/${created.id}`); // you become the owner of what you create
     } catch (error) {
       setProblem((error as Error).message);

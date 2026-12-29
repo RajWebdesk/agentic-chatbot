@@ -23,6 +23,7 @@ project from the request (see `app/deps.py`).
     DELETE /api/projects/{id}/members/{user_id}      remove a member (same rules; the last owner cannot be removed)
 """
 
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -68,8 +69,17 @@ from app.projects import (
     update_project,
     update_settings,
 )
+from app.release import ReleasingRoute
 
-router = APIRouter(prefix="/api/projects")
+router = APIRouter(prefix="/api/projects", route_class=ReleasingRoute)
+
+logger = logging.getLogger(__name__)
+
+
+def _audit(event: str, project_id: uuid.UUID, actor: uuid.UUID, **details) -> None:
+    """One line for every change to who can reach a project. Ids and roles only, never an address or a name."""
+    extra = " ".join(f"{key}={value}" for key, value in details.items())
+    logger.info("access change: %s (project=%s, by=%s) %s", event, project_id, actor, extra)
 
 _STATUS_FOR_CODE = {"origin_taken": 409, "project_limit": 403}
 
@@ -145,6 +155,7 @@ def update(
     except ProjectError as exc:
         raise _problem(exc) from exc
     db.commit()
+    _audit("project updated", project_id, user_id, **body.model_dump(exclude_unset=True, include={"status"}))
     return _detail(db, project, role)
 
 
@@ -166,6 +177,7 @@ def rotate(project_id: uuid.UUID, db: Session = Depends(get_db), user_id: uuid.U
     project, role = _allowed(db, project_id, user_id, Permission.MANAGE_PROJECT)
     rotate_widget_id(db, project)
     db.commit()
+    _audit("widget id replaced", project_id, user_id)
     return _detail(db, project, role)
 
 
@@ -180,6 +192,7 @@ def allow_origin(
         db.rollback()
         raise _problem(exc) from exc
     db.commit()
+    _audit("website allowed", project_id, user_id, origin_id=row.id)
     return OriginOut.model_validate(row)
 
 
@@ -191,6 +204,7 @@ def forget_origin(
     if not remove_origin(db, project.id, origin_id):
         raise HTTPException(status_code=404, detail="Origin not found")
     db.commit()
+    _audit("website removed", project_id, user_id, origin_id=origin_id)
     return Response(status_code=204)
 
 
@@ -219,6 +233,7 @@ def invite_by_email(
         db.rollback()
         raise _denied(exc) from exc
     db.commit()
+    _audit("invitation sent", project_id, user_id, invite=row.id, role=row.role)
     return InviteOut.model_validate(row)
 
 
@@ -233,6 +248,7 @@ def cancel(
         db.rollback()
         raise _denied(exc) from exc
     db.commit()
+    _audit("invitation cancelled", project_id, user_id, invite=invite_id)
     return Response(status_code=204)
 
 
@@ -247,6 +263,7 @@ def invite(
         db.rollback()
         raise _denied(exc) from exc
     db.commit()
+    _audit("member added", project_id, user_id, member=body.user_id, role=body.role)
     return MemberOut.model_validate(row)
 
 
@@ -265,6 +282,7 @@ def set_role(
         db.rollback()
         raise _denied(exc) from exc
     db.commit()
+    _audit("role changed", project_id, user_id, member=member_id, role=body.role)
     return MemberOut.model_validate(row)
 
 
@@ -279,4 +297,5 @@ def dismiss(
         db.rollback()
         raise _denied(exc) from exc
     db.commit()
+    _audit("member removed", project_id, user_id, member=member_id)
     return Response(status_code=204)

@@ -156,6 +156,8 @@ class InventoryInfo(BaseModel):
     in_stock: bool  # True if any of the *requested* variants is in stock
     variants: list[Variant]  # only the variants that match the requested options
     available_options: dict[str, list[str]]  # all options that exist for this product
+    # True when the store has more variants than were read, so a missing one is unknown, not absent.
+    variants_truncated: bool = False
 
 
 def collect_options(variants: list[Variant]) -> dict[str, list[str]]:

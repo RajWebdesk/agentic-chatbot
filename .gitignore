@@ -43,3 +43,6 @@ backend/evals/results/
 
 # Output of scripts/check_all.py
 .check_logs/
+
+# Audit reports: they list open weaknesses, and the repository is public
+private-reports/

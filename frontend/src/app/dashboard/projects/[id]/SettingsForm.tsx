@@ -7,20 +7,24 @@ type Field = {
   key: Exclude<keyof ProjectSettings, "updated_at" | "enable_order_tools" | "enable_cart_tools">;
   label: string;
   hint: string;
-  kind: "text" | "textarea" | "number";
+  kind: "text" | "email" | "textarea" | "number";
   step?: string;
+  // The server's limits (backend/app/project_schemas.py), so a mistake is pointed out beside the field.
+  min?: number;
+  max?: number;
+  maxLength?: number;
 };
 
 const FIELDS: Field[] = [
   { key: "business_name", label: "Business name", hint: "Used by the assistant when it talks about your shop.", kind: "text" },
   { key: "chatbot_name", label: "Assistant name", hint: "What the assistant calls itself. Also the title of the chat window.", kind: "text" },
   { key: "greeting", label: "Greeting", hint: "The first message visitors see in the chat window.", kind: "text" },
-  { key: "support_email", label: "Support email", hint: "Where customers are sent for help the assistant cannot give.", kind: "text" },
+  { key: "support_email", label: "Support email", hint: "Where customers are sent for help the assistant cannot give.", kind: "email", maxLength: 254 },
   { key: "project_instructions", label: "Store notes", hint: "Extra notes for the assistant (up to 2000 characters). They never override the platform's safety rules.", kind: "textarea" },
-  { key: "ai_temperature", label: "Temperature (0 to 2)", hint: "Lower is steadier. Empty uses the platform default.", kind: "number", step: "0.1" },
-  { key: "ai_top_p", label: "Top p (above 0, up to 1)", hint: "Empty uses the platform default.", kind: "number", step: "0.05" },
-  { key: "knowledge_top_k", label: "Knowledge snippets (1 to 20)", hint: "How many pieces of your documents the assistant may read per question.", kind: "number", step: "1" },
-  { key: "knowledge_similarity_cutoff", label: "Knowledge match cut-off (0 to 1)", hint: "Higher means stricter matching.", kind: "number", step: "0.05" },
+  { key: "ai_temperature", label: "Temperature (0 to 2)", hint: "Lower is steadier. Empty uses the platform default.", kind: "number", step: "any", min: 0, max: 2 },
+  { key: "ai_top_p", label: "Top p (above 0, up to 1)", hint: "Empty uses the platform default.", kind: "number", step: "any", min: 0.01, max: 1 },
+  { key: "knowledge_top_k", label: "Knowledge snippets (1 to 20)", hint: "How many pieces of your documents the assistant may read per question.", kind: "number", step: "1", min: 1, max: 20 },
+  { key: "knowledge_similarity_cutoff", label: "Knowledge match cut-off (0 to 1)", hint: "Higher means stricter matching.", kind: "number", step: "any", min: 0, max: 1 },
 ];
 
 const asText = (value: string | number | null) => (value === null ? "" : String(value));
@@ -33,12 +37,26 @@ export default function SettingsForm({
 }: {
   settings: ProjectSettings;
   editable: boolean;
-  onSave: (changes: Record<string, string | number | null>) => Promise<void>;
+  onSave: (changes: Record<string, string | number | null>) => Promise<unknown>;
 }) {
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(FIELDS.map((field) => [field.key, asText(settings[field.key])])),
   );
   const [saving, setSaving] = useState(false);
+  // When the saved settings change (also from the Abilities page), take the new values into the fields nobody is editing.
+  const [seen, setSeen] = useState(settings);
+  if (seen !== settings) {
+    setSeen(settings);
+    setValues((current) =>
+      Object.fromEntries(
+        FIELDS.map((field) => {
+          const typed = current[field.key];
+          const untouched = typed.trim() === asText(seen[field.key]) || typed.trim() === asText(settings[field.key]);
+          return [field.key, untouched ? asText(settings[field.key]) : typed];
+        }),
+      ),
+    );
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -69,8 +87,11 @@ export default function SettingsForm({
             />
           ) : (
             <input
-              type={field.kind === "number" ? "number" : "text"}
+              type={field.kind}
               step={field.step}
+              min={field.min}
+              max={field.max}
+              maxLength={field.maxLength}
               value={values[field.key]}
               disabled={!editable}
               onChange={(event) => setValues({ ...values, [field.key]: event.target.value })}

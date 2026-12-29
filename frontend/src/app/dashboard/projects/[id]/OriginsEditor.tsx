@@ -11,17 +11,19 @@ export default function OriginsEditor({
 }: {
   origins: ProjectOrigin[];
   editable: boolean;
-  onAdd: (origin: string) => Promise<void>;
-  onRemove: (id: number) => Promise<void>;
+  onAdd: (origin: string) => Promise<boolean>;
+  onRemove: (id: number) => Promise<boolean>;
 }) {
   const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     const origin = value.trim();
-    if (!origin) return;
-    await onAdd(origin);
-    setValue("");
+    if (!origin || busy) return;
+    setBusy(true);
+    if (await onAdd(origin)) setValue("");
+    setBusy(false);
   }
 
   return (
@@ -34,7 +36,14 @@ export default function OriginsEditor({
             <li key={origin.id} className="row">
               <span className="row-text">{origin.origin}</span>
               {editable && (
-                <button className="btn-danger btn-small" onClick={() => void onRemove(origin.id)}>
+                <button
+                  className="btn-danger btn-small"
+                  aria-label={`Remove ${origin.origin}`}
+                  onClick={() => {
+                    if (window.confirm(`Remove ${origin.origin}? The chat widget stops working there, including chats that are open now.`))
+                      void onRemove(origin.id);
+                  }}
+                >
                   Remove
                 </button>
               )}
@@ -51,8 +60,8 @@ export default function OriginsEditor({
             maxLength={300}
             aria-label="Website address"
           />
-          <button type="submit" className="btn-primary" disabled={!value.trim()}>
-            Add website
+          <button type="submit" className="btn-primary" disabled={busy || !value.trim()}>
+            {busy ? "Adding…" : "Add website"}
           </button>
         </form>
       )}

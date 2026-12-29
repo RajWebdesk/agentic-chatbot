@@ -29,7 +29,9 @@ def get_chat_session(
     new one) and 403 when the project is suspended.
     """
     try:
-        return resolve_session(db, x_session_token)
+        visitor = resolve_session(db, x_session_token)
+        db.commit()  # give the connection back: the request may now wait for a free thread
+        return visitor
     except SessionError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
 
@@ -40,7 +42,9 @@ def get_project_context(
 ) -> ProjectContext:
     """The resolved project's context (name, settings, platform), built by the backend (Phase 6, task 6.6)."""
     try:
-        return load_project_context(db, visitor)
+        context = load_project_context(db, visitor)
+        db.commit()
+        return context
     except SessionError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.message) from exc
 
@@ -80,6 +84,7 @@ def get_current_user_id(
             user = user_for_claims(db, claims)
             rls.use(db, user_id=user.id)
             _join_invited_projects(db, user, claims)
+            db.commit()  # give the connection back: the endpoint runs later, on another thread (app/release.py)
             return user.id
         except AuthError as exc:
             raise HTTPException(status_code=exc.status, detail=exc.message) from exc
@@ -87,6 +92,7 @@ def get_current_user_id(
         try:
             dev_user = uuid.UUID(x_dev_user_id)
             rls.use(db, user_id=dev_user)
+            db.commit()
             return dev_user
         except ValueError:
             raise HTTPException(status_code=401, detail="X-Dev-User-Id must be a UUID.") from None
@@ -107,6 +113,7 @@ def allowed_in_project(permission: Permission):
             raise HTTPException(status_code=error.status, detail=error.message) from None
         rls.use(db, project_id=project_id)  # the database now shows this project's rows to this request, and nothing else
         bind_project(project_id)  # only after the caller was allowed in: a refused request is not tied to the project in the logs
+        db.commit()
         return project_id
 
     return check

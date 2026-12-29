@@ -20,9 +20,10 @@ from sqlalchemy.orm import Session
 from app.client_address import client_hash
 from app.db import get_db
 from app.models import ProjectSettings
+from app.release import ReleasingRoute
 from app.sessions import SessionError, find_widget_project, open_session
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api", route_class=ReleasingRoute)
 
 
 class SessionOut(BaseModel):

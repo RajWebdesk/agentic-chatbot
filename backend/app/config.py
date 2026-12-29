@@ -127,6 +127,9 @@ class Settings(BaseSettings):
     # Generous on purpose: an office or a mobile network shares one address. 0 = off.
     limit_new_sessions_per_address_hour: int = Field(default=15, ge=0)
     limit_messages_per_address_day: int = Field(default=400, ge=0)
+    # One address could open 15 sessions and send 6 a minute from each, using the shared AI quota in moments (D-101).
+    limit_messages_per_address_minute: int = Field(default=20, ge=0)
+    limit_documents_per_project: int = Field(default=50, ge=0)  # storage and embedding quota are shared by everyone (D-101)
     # How many proxies sit in front of the backend (they each append to X-Forwarded-For). 0 = ignore the header and use the
     # direct peer. A wrong value makes every visitor look like the proxy, or lets a caller choose their own address.
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
@@ -145,6 +148,8 @@ class Settings(BaseSettings):
     action_confirm_minutes: int = Field(default=10, ge=1, le=120)
     order_verified_minutes: int = Field(default=60, ge=1, le=1440)
     limit_support_requests_per_session_hour: int = Field(default=3, ge=0)
+    # Below the project limit, so one address cannot block order lookup for all of a shop's customers (D-101).
+    limit_order_failures_per_address_hour: int = Field(default=10, ge=0)
     limit_order_failures_per_project_hour: int = Field(default=100, ge=0)
 
     # Dashboard login with Neon Auth (decision D-097). NEON_AUTH_URL is the "Auth URL" from the Neon console

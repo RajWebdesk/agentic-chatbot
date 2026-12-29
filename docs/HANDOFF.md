@@ -34,6 +34,7 @@ development store), BigCommerce and Magento (tested against fakes only).
 | 2026-12-23 | Widget greeting and name from Settings (D-093) |
 | 2026-12-24 | Security testing (D-094). One **critical** fix: the development login header was accepted through a public tunnel |
 | 2026-12-24 | Open items fixed (D-095): burst limit, shared website addresses, per-account limits, slow stores, card numbers |
+| 2026-12-30 | Second audit (D-101). The full report and open items are in `private-reports/AUDIT_REPORT.md` (on the owner's computer, not in Git) |
 
 Behaviour to remember after D-094:
 - The `X-Dev-User-Id` header works only with `ALLOW_DEV_USER_HEADER=true` **and** a direct local call. The tests set it.
@@ -43,6 +44,7 @@ Behaviour to remember after D-094:
 - Several projects may list the same website address. Each project is still separate.
 - One account: 3 projects and 5,000,000 AI tokens a day (`LIMIT_*_PER_ACCOUNT*` settings).
 - Store changes are never retried.
+- Every router uses `route_class=ReleasingRoute` (`app/release.py`); a new router must too (a test fails otherwise).
 - The system prompt is near its length limit (test: under 4,500 plain, under 5,200 with cart and order abilities).
 
 ## 4. Still open

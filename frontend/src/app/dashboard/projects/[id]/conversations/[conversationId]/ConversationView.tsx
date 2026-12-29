@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ConversationDetail } from "../../../../../../lib/dashboardApi";
 import { useDashboardApi } from "../../../../../../lib/useDashboardApi";
+import RichText from "../../../../../chat/RichText";
 
 // One conversation, as the customer and the assistant saw it, with which tools the assistant used (plan task 7.8).
 export default function ConversationView() {
@@ -40,7 +41,7 @@ export default function ConversationView() {
             {conversation.messages.map((message) => (
               <div key={message.id} className={message.role === "user" ? "bubble bubble-user" : "bubble"}>
                 <strong>{message.role === "user" ? "Customer" : "Assistant"}</strong>
-                <div>{message.content}</div>
+                <div>{message.role === "assistant" ? <RichText text={message.content} /> : message.content}</div>
                 {message.tools.length > 0 && (
                   <small>
                     Tools used:{" "}

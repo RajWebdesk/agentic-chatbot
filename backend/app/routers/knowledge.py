@@ -26,13 +26,14 @@ from app.knowledge.documents import DocumentError
 from app.knowledge.embeddings import EmbeddingService, get_embedding_service
 from app.knowledge.service import delete_document, ingest_document, list_documents
 from app.knowledge.storage import FileStorage, StorageError, from_settings
+from app.release import ReleasingRoute
 from app.schemas import KnowledgeDocumentList, KnowledgeDocumentOut
 from app.validators import reject_nul
 
 logger = logging.getLogger(__name__)
 
 
-router = APIRouter(prefix="/api/projects/{project_id}/knowledge")
+router = APIRouter(prefix="/api/projects/{project_id}/knowledge", route_class=ReleasingRoute)
 
 # Same answer for "does not exist" and "belongs to another project".
 DOCUMENT_NOT_FOUND = HTTPException(status_code=404, detail="Document not found")
@@ -81,6 +82,7 @@ async def upload_document(
         reject_nul(filename)
     except ValueError:
         raise HTTPException(status_code=422, detail="The file name contains an unsupported character.") from None
+    db.rollback()  # no connection is held while the file arrives
     data = await _read_body_with_limit(request, settings.knowledge_max_file_bytes)
     try:
         # Reading, embedding (a network call) and saving take a while: keep them off the event loop.

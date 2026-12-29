@@ -13,11 +13,17 @@ export default function AbilitiesSection({
 }: {
   settings: ProjectSettings;
   editable: boolean;
-  onSave: (changes: { enable_order_tools?: boolean; enable_cart_tools?: boolean }) => Promise<void>;
+  onSave: (changes: { enable_order_tools?: boolean; enable_cart_tools?: boolean }) => Promise<unknown>;
 }) {
   const [orders, setOrders] = useState(settings.enable_order_tools);
   const [carts, setCarts] = useState(settings.enable_cart_tools);
   const [saving, setSaving] = useState(false);
+  const [seen, setSeen] = useState(settings);
+  if (seen !== settings) {
+    setSeen(settings);
+    if (orders === seen.enable_order_tools) setOrders(settings.enable_order_tools);
+    if (carts === seen.enable_cart_tools) setCarts(settings.enable_cart_tools);
+  }
   const changed = orders !== settings.enable_order_tools || carts !== settings.enable_cart_tools;
 
   async function save() {

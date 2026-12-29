@@ -114,6 +114,9 @@ def save_store_connection(
             )
             db.add(connection)
         else:
+            if connection.platform != platform or connection.shop_domain != domain:
+                # The order-reading token belongs to the old shop (and is sealed to its address): keeping it breaks every call.
+                connection.admin_encrypted_token = connection.admin_key_version = connection.admin_updated_at = None
             connection.platform = platform
             connection.shop_domain = domain
             connection.token_kind = token_kind
@@ -199,6 +202,8 @@ def disable_store_connection(db: Session, *, project_id: uuid.UUID) -> bool:
     if connection is None:
         return False
     connection.status = "disabled"
+    # The order-reading token can see customers' orders: it is not kept for a store the owner has disconnected (D-101).
+    connection.admin_encrypted_token = connection.admin_key_version = connection.admin_updated_at = None
     connection.updated_at = func.now()
     db.flush()
     logger.info("store connection disabled (project=%s)", project_id)

@@ -22,10 +22,12 @@ from app.access import Permission
 from app.db import get_db
 from app.deps import allowed_in_project, get_current_user_id
 from app.models import StoreConnection
+from app.release import ReleasingRoute
 from app.security.crypto import SecretsError, get_token_cipher
 from app.stores.connections import (
     StoreAlreadyConnectedError,
     StoreConnectionError,
+    check_token,
     disable_store_connection,
     save_store_connection,
 )
@@ -33,7 +35,7 @@ from app.stores.verify import verify_bigcommerce_store, verify_magento_store, ve
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/projects/{project_id}/store")
+router = APIRouter(prefix="/api/projects/{project_id}/store", route_class=ReleasingRoute)
 
 NOT_SET_UP = "Store connections are not set up on this server."
 
@@ -111,11 +113,12 @@ def connect_store(
     except SecretsError:
         raise HTTPException(status_code=503, detail=NOT_SET_UP) from None
     try:
-        token = body.token.strip()
+        token = check_token(body.token.strip())  # before the store is asked: some characters cannot even be sent
         domain = body.shop_domain.strip().lower().removeprefix("https://").rstrip("/")
         big = body.platform == "bigcommerce"
         domain = body.shop_domain.strip().lower() if big else domain
         verifier = {"bigcommerce": verify_bigcommerce, "magento": verify_magento}.get(body.platform, verify)
+        db.rollback()  # no connection is held while the store is asked
         shop_name = verifier(project_id, domain, token)  # nothing is saved unless the store accepts the token
         save_store_connection(
             db, cipher, project_id=project_id, platform=body.platform, shop_domain=domain,

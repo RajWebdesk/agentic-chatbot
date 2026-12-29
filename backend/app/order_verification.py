@@ -5,6 +5,7 @@ number, not the email or phone the customer typed. Before the next try the backe
 
   * failed tries by this visitor session in the last hour,
   * all tries by this visitor session in the last hour (so a script cannot cycle through many order numbers),
+  * failed tries from this visitor's network address in the last hour (kept only as a keyed hash),
   * failed tries by the whole project in the last hour.
 
 Counted from the database, like the chat limits (D-084): the application keeps no memory between requests. A limit of 0 turns
@@ -23,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.commerce.contact import normalize_order_number
 from app.config import settings
 from app import rls
-from app.models import OrderLookupAttempt, VerifiedOrder
+from app.models import OrderLookupAttempt, VerifiedOrder, VisitorSession
 
 TOO_MANY = (
     "Too many order lookups were tried just now. Ask the customer to wait a while or to contact the store directly. "
@@ -78,6 +79,17 @@ class AttemptLog:
                 raise OrderLookupLimitedError(TOO_MANY)
             if (limit := settings.limit_order_attempts_per_session_hour) and count(db, failed_only=False, session_only=True) >= limit:
                 raise OrderLookupLimitedError(TOO_MANY)
+            if limit := settings.limit_order_failures_per_address_hour:
+                address = db.scalar(select(VisitorSession.client_hash).where(VisitorSession.id == session_id, VisitorSession.project_id == project_id))
+                if address and (db.scalar(
+                    select(func.count()).select_from(OrderLookupAttempt)
+                    .join(VisitorSession, VisitorSession.id == OrderLookupAttempt.session_id)
+                    .where(
+                        OrderLookupAttempt.project_id == project_id, OrderLookupAttempt.created_at >= since,
+                        OrderLookupAttempt.ok.is_(False), VisitorSession.client_hash == address,
+                    )
+                ) or 0) >= limit:
+                    raise OrderLookupLimitedError(TOO_MANY)
             if (limit := settings.limit_order_failures_per_project_hour) and count(db, failed_only=True, session_only=False) >= limit:
                 raise OrderLookupLimitedError(TOO_MANY)
             row = OrderLookupAttempt(project_id=project_id, session_id=session_id, order_hash=order_hash(project_id, order_number), ok=False)
