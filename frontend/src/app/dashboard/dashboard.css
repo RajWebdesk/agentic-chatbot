@@ -305,6 +305,70 @@
   box-shadow: var(--shadow);
 }
 
+/* ---- public home page ---- */
+
+.home {
+  display: grid;
+  place-items: center;
+  padding: 3rem 1rem;
+}
+
+.home-main {
+  width: 100%;
+  max-width: 52rem;
+}
+
+.home-hero {
+  display: grid;
+  justify-items: center;
+  gap: 0.9rem;
+  margin-bottom: 2.5rem;
+  text-align: center;
+}
+
+.dash .home-hero h1 {
+  font-size: 2.5rem;
+}
+
+.home-hero p:first-of-type {
+  font-size: 1.15rem;
+}
+
+.dash .home-cta {
+  margin-top: 0.5rem;
+  padding: 0.65rem 2.25rem;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.dash .home-cta:hover {
+  background: var(--accent-hover);
+  text-decoration: none;
+}
+
+.home-features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-features li {
+  display: grid;
+  align-content: start;
+  gap: 0.4rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
 .switcher {
   display: flex;
   align-items: center;

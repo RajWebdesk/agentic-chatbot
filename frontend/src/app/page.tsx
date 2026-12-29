@@ -1,18 +1,48 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import StatusPanel from "./StatusPanel";
+import "./dashboard/dashboard.css";
+
+export const metadata: Metadata = {
+  title: "askbott - shopping and support assistant for online stores",
+  description: "A chat assistant for your online store that answers from your documents and finds your products.",
+};
+
+const FEATURES = [
+  {
+    title: "Answers from your documents",
+    text: "Upload your shipping, returns and product guides. The assistant answers from them.",
+  },
+  {
+    title: "Finds your products",
+    text: "Connect Shopify or BigCommerce, and shoppers get prices and availability from your own store.",
+  },
+  {
+    title: "Passes on to your team",
+    text: "When a shopper needs a person, their request appears in your dashboard.",
+  },
+];
 
 export default function Home() {
   return (
-    <main style={{ maxWidth: 640, margin: "4rem auto", padding: "0 1rem" }}>
-      <h1>Central AI Commerce Assistant</h1>
-      <p>A shopping and support assistant for your online store. Sign in to set up your shop.</p>
-      <StatusPanel />
-      <p>
-        <Link href="/chat">Open the chat</Link>
-      </p>
-      <p>
-        <Link href="/dashboard">Open the dashboard (sign-in required)</Link>
-      </p>
-    </main>
+    <div className="dash home">
+      <main className="home-main">
+        <header className="home-hero">
+          <h1>askbott</h1>
+          <p>A shopping and support assistant for your online store.</p>
+          <Link href="/dashboard" className="home-cta">
+            Sign in
+          </Link>
+          <p className="muted">For store owners and their teams.</p>
+        </header>
+        <ul className="home-features">
+          {FEATURES.map((feature) => (
+            <li key={feature.title}>
+              <h2>{feature.title}</h2>
+              <p className="muted">{feature.text}</p>
+            </li>
+          ))}
+        </ul>
+      </main>
+    </div>
   );
 }
