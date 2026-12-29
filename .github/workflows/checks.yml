@@ -48,6 +48,10 @@ jobs:
       - name: Build the backend development image
         run: docker compose build backend
 
+      # The database above is empty: without the tables most backend tests fail.
+      - name: Create the database tables
+        run: docker compose run --rm -T backend alembic upgrade head
+
       - name: Run every check
         run: python scripts/check_all.py
 

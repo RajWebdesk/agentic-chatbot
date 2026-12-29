@@ -88,6 +88,10 @@ def migrations_current(log: Path) -> tuple[bool, str]:
 
 
 def frontend_types(log: Path) -> tuple[bool, str]:
+    # Next.js writes some types (LayoutProps and friends) itself. A fresh copy has none until they are generated.
+    ok, out = run([str(FRONTEND / "node_modules" / ".bin" / ("next.cmd" if IS_WINDOWS else "next")), "typegen"], log, cwd=FRONTEND)
+    if not ok:
+        return False, tail(out)
     ok, out = run([str(FRONTEND / "node_modules" / ".bin" / ("tsc.cmd" if IS_WINDOWS else "tsc")), "--noEmit"], log, cwd=FRONTEND)
     return ok, "types are clean" if ok else tail(out)
 
