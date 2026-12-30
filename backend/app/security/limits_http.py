@@ -1,8 +1,8 @@
 """Limits on what an HTTP request may be, applied before anything reads it (D-094).
 
 * A body bigger than `MAX_REQUEST_BODY_BYTES` is refused with 413 while it is still arriving, so nobody can make the server
-  hold hundreds of megabytes by posting to a public path. The one large upload (knowledge documents) has its own limit in
-  `routers/knowledge.py`, which also checks the signed-in role first.
+  hold hundreds of megabytes by posting to a public path. The two large uploads (knowledge documents, chat attachments) have their
+  own limits in their routes, which check who is calling first.
 * The interactive API pages (development only) answer only to this computer, never through a tunnel.
 """
 
@@ -16,6 +16,7 @@ from app.client_address import is_direct_local_request
 from app.config import settings
 
 _UPLOAD_PATH = re.compile(r"^/api/projects/[^/]+/knowledge/documents/?$")
+_ATTACHMENT_PATH = re.compile(r"^/api/attachments/?$")  # its own limit in routers/attachments.py, after the session check
 _DOC_PATHS = ("/docs", "/redoc", "/openapi.json")
 TOO_LARGE = "That request is too large."
 
@@ -33,7 +34,7 @@ class RequestLimitsMiddleware:
             await JSONResponse(status_code=404, content={"detail": "Not Found"})(scope, receive, send)
             return
         limit = settings.max_request_body_bytes
-        if not limit or scope["method"] not in ("POST", "PUT", "PATCH", "DELETE") or _UPLOAD_PATH.match(path):
+        if not limit or scope["method"] not in ("POST", "PUT", "PATCH", "DELETE") or _UPLOAD_PATH.match(path) or _ATTACHMENT_PATH.match(path):
             await self.app(scope, receive, send)
             return
 

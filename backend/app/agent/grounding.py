@@ -9,7 +9,8 @@ An answer is checked against what it was allowed to know:
   * the assistant's own earlier answers in the conversation (a follow-up may repeat a price it already
     gave, and those answers were checked when they were sent),
   * what the store owner saved for customers: website, greeting and notes (D-098),
-  * the customer's own messages (only numbers: "under 700 rupees" lets the answer say 700).
+  * the customer's own messages (only numbers: "under 700 rupees" lets the answer say 700),
+  * the amounts in a file the customer just sent (D-104): "your receipt shows ₹999".
 
 What is checked, and what is not:
   * every money amount written with a currency sign or word (₹, Rs, INR, $, USD) must be known;
@@ -133,12 +134,15 @@ def check_grounding(
     customer_messages: Sequence[str] = (),
     store_facts: str = "",
     done: frozenset[str] | None = None,
+    file_facts: str = "",
 ) -> list[Violation]:
     """Everything in `answer` that it had no source for. Empty means the answer is grounded."""
     known_text = " ".join([tool_results, *earlier_answers, store_facts])
-    known_prices = priced_amounts_in(known_text)
+    # A file the customer sent may be quoted for its amounts only: never for its links or for claims that something was done.
+    priced_text = f"{known_text} {file_facts}"
+    known_prices = priced_amounts_in(priced_text)
     known_numbers = {number for _, number in known_prices}
-    known_amounts = amounts_in(known_text)
+    known_amounts = amounts_in(priced_text) | numbers_in(file_facts)
     customer_numbers = numbers_in(" ".join(customer_messages))
     # A customer's own number counts only in a sentence about their budget (or refusing it): "it costs ₹1" is not confirmed
     # just because the customer typed 1.

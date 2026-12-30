@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ConversationDetail } from "../../../../../../lib/dashboardApi";
 import { useDashboardApi } from "../../../../../../lib/useDashboardApi";
+import VisitorLabel from "../VisitorLabel";
+import CustomerFile from "./CustomerFile";
 import RichText from "../../../../../chat/RichText";
 
 // One conversation, as the customer and the assistant saw it, with which tools the assistant used (plan task 7.8).
@@ -31,7 +33,12 @@ export default function ConversationView() {
           <Link href={`/dashboard/projects/${id}/conversations`}>← All conversations</Link>
         </p>
         <h1>Conversation</h1>
-        {conversation && <small>Started {new Date(conversation.created_at).toLocaleString()}</small>}
+        {conversation && (
+          <>
+            <VisitorLabel visitor={conversation} />
+            <small>Started {new Date(conversation.created_at).toLocaleString()}</small>
+          </>
+        )}
       </div>
       {problem && <p role="alert">{problem}</p>}
       {!conversation && !problem && <p className="muted">Loading…</p>}
@@ -42,6 +49,11 @@ export default function ConversationView() {
               <div key={message.id} className={message.role === "user" ? "bubble bubble-user" : "bubble"}>
                 <strong>{message.role === "user" ? "Customer" : "Assistant"}</strong>
                 <div>{message.role === "assistant" ? <RichText text={message.content} /> : message.content}</div>
+                {(conversation.attachments ?? [])
+                  .filter((file) => file.message_id === message.id)
+                  .map((file) => (
+                    <CustomerFile key={file.id} projectId={id} file={file} />
+                  ))}
                 {message.tools.length > 0 && (
                   <small>
                     Tools used:{" "}

@@ -13,7 +13,8 @@ from app.config import settings
 from app.db import engine, get_db
 from app.main import app
 from app.members import grant_role
-from app.models import Conversation, Message, ProjectSettings, ToolCall, UsageRecord
+from app.models import Conversation, Message, ProjectSettings, ToolCall, UsageRecord, VerifiedOrder
+from app.sessions import create_session
 
 NOW = datetime.now(timezone.utc)
 SECRET = "SECRET-ARGUMENT-AND-RESULT"
@@ -74,6 +75,32 @@ def add_usage(db, project, conversation, message, *, age_days=0, tokens=(100, 20
                        input_tokens=tokens[0], output_tokens=tokens[1], tool_calls=tool_calls, latency_ms=latency, guard=guard,
                        estimated_cost_micros=cost, created_at=NOW - timedelta(days=age_days)))
     db.flush()
+
+
+# ---------------------------------------------------------------- telling visitors apart
+
+
+def test_chats_of_one_visitor_share_a_code_and_show_the_orders_they_proved(api, db):
+    shop, other = make_project(api, db, "Who Shop"), make_project(api, db, "Other Shop")
+    first, _ = create_session(db, shop["id"], None)
+    second, _ = create_session(db, shop["id"], None)
+    chats = []
+    for minutes, visitor_id in ((30, first.id), (20, first.id), (10, second.id), (5, None)):
+        conversation, _ = add_conversation(db, shop["id"], minutes)
+        conversation.session_id = visitor_id
+        chats.append(conversation)
+    db.add(VerifiedOrder(session_id=first.id, project_id=shop["id"], order_number="1001"))
+    db.commit()
+
+    listed = {c["id"]: c for c in api.get(f"{shop['base']}/conversations", headers=h(shop["staff"])).json()["conversations"]}
+    seen = [(listed[str(c.id)]["visitor_code"], listed[str(c.id)]["verified_orders"]) for c in chats]
+    code = first.id.hex[:6].upper()
+    assert seen == [(code, ["1001"]), (code, ["1001"]), (second.id.hex[:6].upper(), []), (None, [])]
+
+    detail = api.get(f"{shop['base']}/conversations/{chats[0].id}", headers=h(shop["staff"])).json()
+    assert (detail["visitor_code"], detail["verified_orders"]) == (code, ["1001"])
+    assert str(first.id) not in str(detail)  # only the short code, never the session's id
+    assert api.get(f"{other['base']}/conversations", headers=h(other["owner"])).json()["conversations"] == []
 
 
 # ---------------------------------------------------------------- who may read

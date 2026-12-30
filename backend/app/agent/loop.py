@@ -29,6 +29,7 @@ from typing import Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from app.agent.grounding import check_grounding, tool_results_text
+from app.agent.presearch import presearch
 from app.ai.base import AIService
 from app.ai.types import AIServiceError, ChatMessage, TokenUsage, ToolCallRequest
 from app.config import settings
@@ -225,21 +226,25 @@ def run_agent(
     *,
     system_prompt: str,
     store_facts: str = "",
+    file_facts: str = "",
 ) -> AgentResult:
     """Answer one customer message, using tools when the AI asks for them.
 
     `history` holds earlier user and assistant messages (text only). `store_facts` is what the owner saved for customers
-    (website, greeting, notes): the answer may repeat prices and links from it. May raise a subclass of
+    (website, greeting, notes): the answer may repeat prices and links from it. `file_facts` is what a file the customer
+    sent shows: the answer may repeat its amounts only. May raise a subclass of
     AIServiceError if the AI fails; nothing is saved by this function either way.
     """
+    looked_up, searches = presearch(registry, context, user_message) if settings.knowledge_presearch else ([], [])
     start: AgentState = {
         "messages": [
             ChatMessage("system", system_prompt),
             *history,
             ChatMessage("user", user_message),
+            *looked_up,  # the store's documents, already searched for a question about a store rule (app/agent/presearch.py)
         ],
         "pending_calls": [],
-        "executions": [],
+        "executions": searches,
         "rounds": 0,
         "model_calls": 0,
         "input_tokens": 0,
@@ -259,7 +264,7 @@ def run_agent(
     input_tokens, output_tokens = final["input_tokens"], final["output_tokens"]
     guard, guard_issues = "off", ()
     if settings.response_checks != "off" and final["text"]:
-        checked = _check_answer(ai, final, history, user_message, settings.response_checks, store_facts)
+        checked = _check_answer(ai, final, history, user_message, settings.response_checks, store_facts, file_facts)
         text, guard, guard_issues = checked.text, checked.status, checked.issues
         model_calls += checked.model_calls
         input_tokens += checked.input_tokens
@@ -291,7 +296,8 @@ class _Checked:
 
 
 def _check_answer(
-    ai: AIService, final: AgentState, history: Sequence[ChatMessage], user_message: str, mode: str, store_facts: str = ""
+    ai: AIService, final: AgentState, history: Sequence[ChatMessage], user_message: str, mode: str, store_facts: str = "",
+    file_facts: str = "",
 ) -> _Checked:
     """Check the final answer against what it was allowed to know (app/agent/grounding.py).
 
@@ -310,7 +316,7 @@ def _check_answer(
     def violations_in(candidate: str) -> list[str]:
         found = check_grounding(
             candidate, tool_results=tool_text, earlier_answers=earlier_answers, customer_messages=customer_messages,
-            store_facts=store_facts, done=done,
+            store_facts=store_facts, done=done, file_facts=file_facts,
         )
         return [violation.detail for violation in found]
 

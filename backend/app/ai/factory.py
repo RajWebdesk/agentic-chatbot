@@ -54,7 +54,7 @@ def get_ai_service() -> AIService:
                 "by setting ALLOW_FREE_AI_KEY_FOR_CUSTOMERS=true."
             )
 
-        from app.ai.openai_service import OpenAIService
+        from app.ai.openai_service import _GEMINI_UNSIGNED, OpenAIService
 
         return OpenAIService(
             api_key=_secret(settings.gemini_api_key),
@@ -63,6 +63,7 @@ def get_ai_service() -> AIService:
             max_output_tokens=settings.ai_max_output_tokens,
             base_url=GEMINI_BASE_URL,
             send_store_flag=False,  # OpenAI-only option; not part of Gemini's compatibility layer
+            unsigned_call_data=_GEMINI_UNSIGNED,
             reasoning_effort=settings.ai_reasoning_effort,
             generation=resolve_generation_params(
                 settings.ai_provider, settings.gemini_model, settings.ai_temperature, settings.ai_top_p

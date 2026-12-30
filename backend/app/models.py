@@ -573,6 +573,50 @@ class SupportRequest(Base):
     handled_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
 
 
+class ChatAttachment(Base):
+    """A file a customer sent in the chat for the team to check (app/attachments.py). The AI never reads it."""
+
+    __tablename__ = "chat_attachments"
+    __table_args__ = (
+        CheckConstraint(
+            "content_type IN ('image/jpeg', 'image/png', 'image/webp', 'application/pdf', "
+            "'application/vnd.openxmlformats-officedocument.wordprocessingml.document')",
+            name="ck_chat_attachments_content_type",
+        ),
+        CheckConstraint("size_bytes > 0", name="ck_chat_attachments_size"),
+        CheckConstraint("stored_in IN ('local', 's3')", name="ck_chat_attachments_stored_in"),
+        ForeignKeyConstraint(
+            ["session_id", "project_id"],
+            ["visitor_sessions.id", "visitor_sessions.project_id"],
+            name="fk_chat_attachments_session_project",
+            ondelete="CASCADE",
+        ),
+        # The message that announces the file, with its conversation and project: all three must match.
+        ForeignKeyConstraint(
+            ["message_id", "conversation_id", "project_id"],
+            ["messages.id", "messages.conversation_id", "messages.project_id"],
+            name="fk_chat_attachments_message_conversation_project",
+            ondelete="CASCADE",
+        ),
+        Index("ix_chat_attachments_project_created", "project_id", "created_at"),
+        Index("ix_chat_attachments_conversation", "conversation_id"),
+        Index("ix_chat_attachments_session", "session_id", "created_at"),
+        Index("ix_chat_attachments_message", "message_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    session_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    message_id: Mapped[int] = mapped_column(BigInteger)
+    filename: Mapped[str] = mapped_column(String(200))  # cleaned; the extension matches what the bytes really are
+    content_type: Mapped[str] = mapped_column(String(100))  # decided from the bytes, never from what the browser claimed
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    storage_key: Mapped[str] = mapped_column(String(200))
+    stored_in: Mapped[str] = mapped_column(String(10))  # which file store holds it, so clean-up never "deletes" from the wrong one
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 # The number of values in one embedding. The column size is fixed in the database, so it must
 # match what the embedding model returns (we ask Gemini for exactly this many, D-057).
 EMBEDDING_DIMENSIONS = 768

@@ -56,7 +56,7 @@ A project already made in another region cannot be moved: create a new one. Dele
    Paste the owner string (right-click; nothing shows) and press Enter, type `yes`, then enter the second password twice.
    Warnings saying `could not parse statement` are harmless. It must end with `Done`. If it prints a note about Neon Auth's
    accounts, switch Auth on (step 4) and run it again, pressing Enter at the password question.
-4. Check in Neon's **SQL Editor**. Expected: `0020`, then `true`.
+4. Check in Neon's **SQL Editor**. Expected: `0021`, then `true`.
 
    ```sql
    select version_num from alembic_version;
@@ -174,8 +174,28 @@ One job: `https://your-backend.onrender.com/health` (**not** `/health/db`), ever
 
 In GitHub: **Settings > Secrets and variables > Actions**. Add the secrets `LIVE_DB_HOST`, `LIVE_DB_NAME`, `LIVE_DB_OWNER`,
 `LIVE_DB_OWNER_PASSWORD` (the **owner** from the Neon string, not `chatbot_app`) and the **variable** `LIVE_CLEANUP` = `on`.
+If file uploads are on (section 12), also add `LIVE_S3_ENDPOINT_URL`, `LIVE_S3_ACCESS_KEY_ID` and `LIVE_S3_SECRET_ACCESS_KEY`
+(the same three values as on Render), so that old files are removed with their conversations.
 Run it once by hand: **Actions > live clean-up > Run workflow**. GitHub stops scheduled jobs in a repository with no activity
 for 60 days; switch it back on there if it does.
+
+## 12. File uploads in the chat
+
+Customers can send a bill or a photo. **Do these in this order.**
+
+1. Apply the database change (step 2.3 again, pressing Enter at the password question). It adds one table, `chat_attachments`.
+2. Push the code to GitHub and wait until Render shows **Live**.
+3. In Render: your service > **Environment** > **Add environment variable**: `ATTACHMENTS_ENABLED` = `true`. Save.
+4. Add the three `LIVE_S3_*` secrets for the daily clean-up (section 11).
+5. Optional, so that the assistant reads the file and answers about it: add `ATTACHMENTS_AI_READ` = `true` on Render.
+   **Only with a paid AI key.** Google's terms for the free key say not to send personal information, people at Google may
+   read what is sent, and the free key may not be used for visitors in the EU, UK or Switzerland
+   (https://aistudio.google.com/docs/terms). Without it, files go straight to your team.
+6. Open your website, press the paperclip in the chat and send a test picture. In the dashboard open **Requests** > **Read the chat**.
+
+Files are kept in your private bucket, at most 5 MB each and 200 MB per project (`LIMIT_ATTACHMENT*` settings). There is **no
+virus scan**: treat a customer's file like an email attachment. Tell your customers in your privacy policy that they can send
+files and how long you keep them.
 
 ## Updating later
 

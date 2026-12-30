@@ -230,7 +230,21 @@ class Settings(BaseSettings):
     knowledge_chunk_overlap_chars: int = 100  # repeated from the previous piece, to keep context
     knowledge_max_chunks_per_document: int = 2000
 
+    # Files a customer sends in the chat for the team to check (a bill, a photo of a fault): app/attachments.py. OFF until
+    # migration 0021 is applied to the database. They go to the same file store as the knowledge documents.
+    attachments_enabled: bool = False
+    # Let the assistant read those files and answer about them (app/agent/file_reading.py). The file goes to the AI provider:
+    # Google's FREE key may use it, people there may read it, and its terms say not to send personal information.
+    attachments_ai_read: bool = False
+    attachment_max_bytes: int = Field(default=5_000_000, ge=1)
+    limit_attachments_per_session_day: int = Field(default=5, ge=0)
+    limit_attachments_per_project_day: int = Field(default=100, ge=0)
+    limit_attachment_bytes_per_project: int = Field(default=200_000_000, ge=0)  # everything kept at once; storage is not free
+
     # Agent loop limits (Phase 3). They cap cost and stop a confused AI from looping.
+    # A question that is plainly about a store rule is searched in the documents before the AI is asked: one AI call
+    # instead of two (app/agent/presearch.py).
+    knowledge_presearch: bool = True
     agent_max_tool_rounds: int = 4  # times the AI may ask for tools in one customer message
     agent_max_calls_per_round: int = 4  # tools it may request at once
     # Runtime response checks (Scope V2 section 8, plan 3.13). Before an answer is sent, its prices, currencies

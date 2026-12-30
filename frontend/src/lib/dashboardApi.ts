@@ -26,13 +26,7 @@ function describeProblems(detail: unknown): string | null {
   return lines.length ? lines.join(". ") : null;
 }
 
-export async function dashboardFetch<T>(
-  path: string,
-  getToken: GetToken,
-  init: RequestInit = {},
-  // A free backend that has gone to sleep takes about a minute to answer its first call (the chat widget waits as long).
-  timeoutMs = 70_000,
-): Promise<T> {
+async function call(path: string, getToken: GetToken, init: RequestInit, timeoutMs: number): Promise<Response> {
   const token = await getToken();
   if (!token) throw new DashboardApiError("Please sign in again.", 401);
   let response: Response;
@@ -55,8 +49,24 @@ export async function dashboardFetch<T>(
     }
     throw new DashboardApiError(detail, response.status);
   }
+  return response;
+}
+
+export async function dashboardFetch<T>(
+  path: string,
+  getToken: GetToken,
+  init: RequestInit = {},
+  // A free backend that has gone to sleep takes about a minute to answer its first call (the chat widget waits as long).
+  timeoutMs = 70_000,
+): Promise<T> {
+  const response = await call(path, getToken, init, timeoutMs);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+// A file a customer sent. It cannot be a plain link: the download needs the sign-in token in a header.
+export async function dashboardFile(path: string, getToken: GetToken): Promise<Blob> {
+  return (await call(path, getToken, {}, 70_000)).blob();
 }
 
 // ---- shapes returned by the project endpoints (backend: app/project_schemas.py) ----
@@ -127,7 +137,9 @@ export type Invite = { id: string; email: string; role: Role; created_at: string
 export const assignableRoles = (role: Role): Role[] => (role === "owner" ? ["owner", "admin", "staff"] : ["admin", "staff"]);
 export const canTouch = (actor: Role, target: Role) => canEdit(actor) && (actor === "owner" || target !== "owner");
 
-export type ConversationItem = {
+// Who a chat belongs to, without personal details: a code per browser, and the orders that visitor proved are theirs.
+export type Visitor = { visitor_code: string | null; verified_orders: string[] };
+export type ConversationItem = Visitor & {
   id: string;
   status: string;
   created_at: string;
@@ -138,7 +150,15 @@ export type ConversationItem = {
 export type ConversationPage = { conversations: ConversationItem[]; next_before: string | null };
 export type ToolRun = { tool_name: string; ok: boolean; error_code: string | null; duration_ms: number };
 export type ConversationMessage = { id: number; role: "user" | "assistant"; content: string; created_at: string; tools: ToolRun[] };
-export type ConversationDetail = { id: string; status: string; created_at: string; updated_at: string; messages: ConversationMessage[] };
+export type ConversationAttachment = { id: string; message_id: number; filename: string; content_type: string; size_bytes: number };
+export type ConversationDetail = Visitor & {
+  id: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+  messages: ConversationMessage[];
+  attachments: ConversationAttachment[];
+};
 
 export type UsageSummary = {
   days: number;

@@ -81,7 +81,7 @@ def _chat_requests_carry_a_visitor_session(request, monkeypatch):
     original = TestClient.request
 
     def request_with_session(self, method, url, **kwargs):
-        if str(url).startswith(("/api/chat", "/api/conversations")):
+        if str(url).startswith(("/api/chat", "/api/conversations", "/api/attachments")):
             headers = dict(kwargs.get("headers") or {})
             if not any(name.lower() == "x-session-token" for name in headers):
                 token = _automatic_session_token(self)

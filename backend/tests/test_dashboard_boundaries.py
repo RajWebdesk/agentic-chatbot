@@ -43,6 +43,7 @@ EXPECTED: dict[tuple[str, str], tuple[Permission, dict | None]] = {
     ("GET", "/api/projects/{project_id}/conversations"): (P.VIEW_PROJECT, None),
     ("GET", "/api/projects/{project_id}/conversations/{conversation_id}"): (P.VIEW_PROJECT, None),
     ("GET", "/api/projects/{project_id}/usage"): (P.VIEW_PROJECT, None),
+    ("GET", "/api/projects/{project_id}/attachments/{attachment_id}"): (P.VIEW_PROJECT, None),
     ("GET", "/api/projects/{project_id}/ai-config"): (P.VIEW_PROJECT, None),
     ("GET", "/api/projects/{project_id}/support-requests"): (P.VIEW_PROJECT, None),
     ("PATCH", "/api/projects/{project_id}/support-requests/{request_id}"): (P.HANDLE_REQUESTS, {"status": "handled"}),
@@ -89,7 +90,7 @@ def make_project(api, db, name):
 
 
 def call(api, method, template, project, actor, body):
-    url = template.format(project_id=project, origin_id=1, invite_id=ANY, member_id=ANY, document_id=ANY, conversation_id=ANY, request_id=ANY, action_id=ANY)
+    url = template.format(project_id=project, origin_id=1, invite_id=ANY, member_id=ANY, document_id=ANY, conversation_id=ANY, request_id=ANY, action_id=ANY, attachment_id=ANY)
     headers = h(actor) if actor else {}
     if template.endswith("/knowledge/documents") and method == "POST":
         return api.post(url, headers=headers)  # no file: authorization must answer first

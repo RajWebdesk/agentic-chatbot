@@ -33,3 +33,10 @@ jobs:
           POSTGRES_USER: ${{ secrets.LIVE_DB_OWNER }}
           POSTGRES_PASSWORD: ${{ secrets.LIVE_DB_OWNER_PASSWORD }}
           PGSSLMODE: require
+          # The files customers sent in old conversations are removed from the file store too (the same store as the web server).
+          KNOWLEDGE_STORAGE: s3
+          KNOWLEDGE_STORAGE_BUCKET: knowledge
+          S3_ENDPOINT_URL: ${{ secrets.LIVE_S3_ENDPOINT_URL }}
+          S3_REGION: us-east-2
+          S3_ACCESS_KEY_ID: ${{ secrets.LIVE_S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.LIVE_S3_SECRET_ACCESS_KEY }}

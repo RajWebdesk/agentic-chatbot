@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ConversationItem, ConversationPage } from "../../../../../lib/dashboardApi";
 import { useDashboardApi } from "../../../../../lib/useDashboardApi";
+import VisitorLabel from "./VisitorLabel";
 
 // Conversation history for one project, newest first (plan task 7.8). Read-only. These are customers' words:
 // do not copy them anywhere they should not go.
@@ -61,6 +62,7 @@ export default function ConversationsList() {
             <li key={item.id} className="row">
               <span className="row-text">
                 <Link href={`/dashboard/projects/${id}/conversations/${item.id}`}>{item.preview || "(no message)"}</Link>
+                <VisitorLabel visitor={item} />
                 <small>
                   {new Date(item.updated_at).toLocaleString()} · {item.message_count} messages
                 </small>

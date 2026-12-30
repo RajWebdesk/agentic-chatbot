@@ -4,11 +4,14 @@ import logging
 import re
 import time
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.agent.file_reading import FILE_RULES, FileReading
 from app.agent.history import fit_history
 from app.agent.loop import FALLBACK_TEXT, GROUNDING_FALLBACK_TEXT, run_agent
 from app.agent.reply_info import ReplyInfo, ToolRecord, build_reply_info
@@ -113,6 +116,14 @@ def _drop_chat_cart_links(text: str) -> str:
     return _CHAT_CART_LINK.sub("the Checkout button in the chat", text)
 
 
+@dataclass(frozen=True)
+class SentFile:
+    """An uploaded file the assistant is answering about (routers/attachments.py)."""
+
+    reading: FileReading
+    on_save: Callable[[Session, Message, uuid.UUID], None]  # records the file, in the same transaction as the messages
+
+
 @router.post("/chat", response_model=ChatResponse)
 def chat(
     body: ChatRequest,
@@ -120,7 +131,24 @@ def chat(
     visitor: ProjectContext = Depends(get_project_context),
     ai: AIService = Depends(get_ai_service),
 ) -> ChatResponse:
-    """Send one user message and get the assistant's reply.
+    """Send one user message and get the assistant's reply."""
+    check_message_allowed(db, visitor.project_id, visitor.session_id)  # 429 before any AI cost (D-084)
+    # Card numbers are removed and abusive words hidden before the AI, the database or the response check see them (D-091).
+    message = mask_abuse(mask_card_numbers(body.message))
+    return take_turn(db, visitor, ai, message, body.conversation_id, sent_cart=body.browser_cart)
+
+
+def take_turn(
+    db: Session,
+    visitor: ProjectContext,
+    ai: AIService,
+    message: str,
+    conversation_id: uuid.UUID | None,
+    *,
+    sent_cart=None,
+    sent_file: SentFile | None = None,
+) -> ChatResponse:
+    """Answer one (already counted and cleaned) customer message and save both.
 
     Order of work (it matters):
       1. Read recent history (only from this project).
@@ -133,10 +161,6 @@ def chat(
     """
     # The project and the visitor come from the signed session (get_chat_session), never from the request.
     project_id = visitor.project_id
-    check_message_allowed(db, project_id, visitor.session_id)  # 429 before any AI cost (D-084)
-    # Card numbers are removed and abusive words hidden before the AI, the database or the response check see them (D-091).
-    message = mask_abuse(mask_card_numbers(body.message))
-    conversation_id = body.conversation_id
     history: list[ChatMessage] = []
 
     if conversation_id is not None:
@@ -159,7 +183,7 @@ def chat(
     # Both need the merchant's switch AND the real ability (a cart-capable store; the order-reading token).
     carts_allowed = visitor.enable_cart_tools and project_store_has_carts(project_id)
     # The shopper's own cart (sent by the widget on a Shopify storefront) replaces the separate chat cart, but only for a Shopify store.
-    browser_cart = body.browser_cart if carts_allowed and body.browser_cart is not None and project_store_is_shopify(project_id) else None
+    browser_cart = sent_cart if carts_allowed and sent_cart is not None and project_store_is_shopify(project_id) else None
     if browser_cart is not None:
         history = [ChatMessage(role=m.role, content=_drop_chat_cart_links(m.content)) for m in history]
     orders_allowed = visitor.enable_order_tools and project_allows_order_lookup(db, project_id)  # a merchant opts in by adding the order-reading token
@@ -186,7 +210,7 @@ def chat(
         default_registry,
         tool_context,
         history,
-        message,
+        sent_file.reading.message_for_ai(message) if sent_file else message,
         system_prompt=build_system_prompt(
             visitor.business_name,
             assistant_name=visitor.assistant_name,
@@ -197,7 +221,9 @@ def chat(
             support_email=visitor.support_email,
             greeting=visitor.greeting,
             document_titles=titles,
-        ),
+        )
+        + (FILE_RULES if sent_file else ""),
+        file_facts=sent_file.reading.text if sent_file else "",
         store_facts="\n".join(filter(None, (visitor.website, visitor.greeting, visitor.project_instructions))),
     )
     latency_ms = round((time.perf_counter() - started) * 1000)  # the whole answer: AI and tools together
@@ -248,6 +274,8 @@ def chat(
     )
     db.add(assistant_row)
     db.flush()  # gives the reply its id, which the tool records point at
+    if sent_file:
+        sent_file.on_save(db, user_row, conversation_id)
     proposed = _proposed_action_ids(
         [ToolRecord(name=e.tool_name, ok=e.result.ok, data=e.result.data) for e in agent.executions]
     )
@@ -279,9 +307,9 @@ def chat(
             project_id=project_id,
             conversation_id=conversation_id,
             message_id=assistant_row.id,
-            model_calls=agent.model_calls,
-            input_tokens=agent.usage.input_tokens if agent.usage else 0,
-            output_tokens=agent.usage.output_tokens if agent.usage else 0,
+            model_calls=agent.model_calls + (sent_file.reading.model_calls if sent_file else 0),
+            input_tokens=(agent.usage.input_tokens if agent.usage else 0) + (sent_file.reading.input_tokens if sent_file else 0),
+            output_tokens=(agent.usage.output_tokens if agent.usage else 0) + (sent_file.reading.output_tokens if sent_file else 0),
             tool_calls=len(agent.executions),
             latency_ms=latency_ms,
             guard=agent.guard,

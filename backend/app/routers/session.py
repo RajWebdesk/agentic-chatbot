@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.client_address import client_hash
+from app.config import settings
 from app.db import get_db
 from app.models import ProjectSettings
 from app.release import ReleasingRoute
@@ -51,9 +52,10 @@ class WidgetConfigOut(BaseModel):
 
     chatbot_name: str | None
     greeting: str | None
+    attachment_max_bytes: int | None = None  # present only when the chat may send files
 
 
-@router.get("/widget-config", response_model=WidgetConfigOut)
+@router.get("/widget-config", response_model=WidgetConfigOut, response_model_exclude_unset=True)
 def widget_config(
     x_widget_id: str | None = Header(default=None),
     origin: str | None = Header(default=None),
@@ -67,4 +69,5 @@ def widget_config(
     row = db.execute(
         select(ProjectSettings.chatbot_name, ProjectSettings.greeting).where(ProjectSettings.project_id == project.id)
     ).first()
-    return WidgetConfigOut(chatbot_name=row.chatbot_name if row else None, greeting=row.greeting if row else None)
+    files = {"attachment_max_bytes": settings.attachment_max_bytes} if settings.attachments_enabled else {}
+    return WidgetConfigOut(chatbot_name=row.chatbot_name if row else None, greeting=row.greeting if row else None, **files)

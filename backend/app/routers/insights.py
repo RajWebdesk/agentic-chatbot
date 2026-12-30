@@ -24,7 +24,7 @@ from app.ai.model_settings import GenerationParams
 from app.config import settings
 from app.db import get_db
 from app.deps import allowed_in_project
-from app.models import Conversation, Message, ProjectSettings, ToolCall, UsageRecord
+from app.models import ChatAttachment, Conversation, Message, ProjectSettings, ToolCall, UsageRecord, VerifiedOrder
 from app.release import ReleasingRoute
 
 router = APIRouter(prefix="/api/projects/{project_id}", route_class=ReleasingRoute)
@@ -35,7 +35,15 @@ PREVIEW_CHARS = 140
 # ---------------------------------------------------------------- shapes
 
 
-class ConversationItem(BaseModel):
+class Visitor(BaseModel):
+    """Who a chat belongs to, without knowing who they are: a short code per browser session, and any order they proved is
+    theirs (order number plus email or phone, app/order_verification.py). No personal details."""
+
+    visitor_code: str | None = None  # empty for old development conversations made before sessions existed
+    verified_orders: list[str] = []
+
+
+class ConversationItem(Visitor):
     id: uuid.UUID
     status: str
     created_at: datetime
@@ -64,12 +72,21 @@ class MessageItem(BaseModel):
     tools: list[ToolRun]
 
 
-class ConversationDetail(BaseModel):
+class AttachmentItem(BaseModel):
+    id: uuid.UUID
+    message_id: int
+    filename: str
+    content_type: str
+    size_bytes: int
+
+
+class ConversationDetail(Visitor):
     id: uuid.UUID
     status: str
     created_at: datetime
     updated_at: datetime
     messages: list[MessageItem]
+    attachments: list[AttachmentItem] = []
 
 
 class UsageDay(BaseModel):
@@ -112,6 +129,26 @@ class AIConfig(BaseModel):
 # ---------------------------------------------------------------- conversations
 
 
+def _visitors(db: Session, project_id: uuid.UUID, conversations: list[Conversation]) -> dict[uuid.UUID, dict]:
+    """The `Visitor` fields of each conversation. The orders are the visitor's, so each of their chats shows them."""
+    sessions = {c.session_id for c in conversations if c.session_id is not None}
+    orders: dict[uuid.UUID, list[str]] = {}
+    for session_id, number in db.execute(
+        select(VerifiedOrder.session_id, VerifiedOrder.order_number)
+        .where(VerifiedOrder.project_id == project_id, VerifiedOrder.session_id.in_(sessions))
+        .order_by(VerifiedOrder.verified_at, VerifiedOrder.order_number)
+    ):
+        orders.setdefault(session_id, []).append(number)
+    return {
+        c.id: {
+            # The start of the session's id. Seeing it gives no access: a session token also needs the backend's signature.
+            "visitor_code": c.session_id.hex[:6].upper() if c.session_id else None,
+            "verified_orders": orders.get(c.session_id, []),
+        }
+        for c in conversations
+    }
+
+
 @router.get("/conversations", response_model=ConversationPage)
 def list_conversations(
     limit: int = Query(default=20, ge=1, le=50),
@@ -136,8 +173,10 @@ def list_conversations(
         .group_by(Message.conversation_id)
     )
     previews = dict(db.execute(select(Message.conversation_id, Message.content).where(Message.id.in_(first_ids))).all())
+    visitors = _visitors(db, project_id, page)
     items = [
         ConversationItem(
+            **visitors[c.id],
             id=c.id,
             status=c.status,
             created_at=c.created_at,
@@ -169,7 +208,19 @@ def read_conversation(
         runs.setdefault(call.message_id, []).append(
             ToolRun(tool_name=call.tool_name, ok=call.ok, error_code=call.error_code, duration_ms=call.duration_ms)
         )
+    files = []
+    if settings.attachments_enabled:
+        files = db.scalars(
+            select(ChatAttachment)
+            .where(ChatAttachment.conversation_id == conversation.id, ChatAttachment.project_id == project_id)
+            .order_by(ChatAttachment.message_id)
+        ).all()
     return ConversationDetail(
+        **_visitors(db, project_id, [conversation])[conversation.id],
+        attachments=[
+            AttachmentItem(id=f.id, message_id=f.message_id, filename=f.filename, content_type=f.content_type, size_bytes=f.size_bytes)
+            for f in files
+        ],
         id=conversation.id,
         status=conversation.status,
         created_at=conversation.created_at,

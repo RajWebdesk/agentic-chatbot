@@ -4,6 +4,18 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 
 ## [Unreleased] - Phase 6: Multi-Project and Tenant Isolation (in progress)
 
+### Added (2026-12-30; D-103, migration 0021, off by default)
+- Customers can send a photo, PDF or Word file in the chat. Staff see and download it in the conversation, and it appears under requests.
+- With `ATTACHMENTS_AI_READ=true` the assistant reads the file and answers about it, and asks the team only when needed (D-104). Read Google's free-key terms first.
+- Turn on with `ATTACHMENTS_ENABLED=true` after applying the migration (`docs/GO_LIVE.md`).
+
+### Added (2026-12-30; D-105, no migration)
+- Each conversation in the dashboard shows a visitor code, and the order numbers that visitor proved were theirs.
+
+### Faster (2026-12-30; D-102, no migration)
+- Questions about store rules need one AI call instead of two.
+- The first message no longer waits for the server to wake up and a session to be made at the same time.
+
 ### Fixed and hardened (2026-12-30; D-101, no migration)
 - The server no longer stalls when many requests arrive at once.
 - The assistant no longer says it did something that did not happen; store errors are no longer read as "not found".

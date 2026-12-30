@@ -12,6 +12,9 @@
  * the host page's styles cannot break it and it cannot break the page. It holds no secret: the widget id is public, and the
  * backend decides the project from it and from the website's address (POST /api/session, D-073). Everything the assistant
  * writes is drawn as text nodes, never as HTML.
+ *
+ * When the backend says files are accepted (`attachment_max_bytes` in the settings), a paperclip button lets the customer
+ * send a photo or document (POST /api/attachments). The backend decides whether the assistant reads it or only the team.
  */
 (function () {
   "use strict";
@@ -145,7 +148,6 @@
   // error, the defaults stay.
   // A backend that was asleep can answer later than that: `late` is then called with the settings when they arrive.
   function loadConfig(late) {
-    if (TAG_TITLE && TAG_GREETING) return Promise.resolve(null);
     var asked = request("/api/widget-config", { method: "GET", headers: { "X-Widget-Id": WIDGET_ID } }).catch(function () { return null; });
     return new Promise(function (resolve) {
       var gaveUp = false;
@@ -201,6 +203,14 @@
     if (conversationId) body.conversation_id = conversationId;
     if (cart) body.browser_cart = cart;
     return withSession("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  }
+
+  // A photo or document for the store's team. The file is the request body; its name goes in the address.
+  function sendFile(file, conversationId) {
+    var name = Array.from(file.name || "file").slice(-150).join("");
+    var path = "/api/attachments?filename=" + encodeURIComponent(name);
+    if (conversationId) path += "&conversation_id=" + encodeURIComponent(conversationId);
+    return withSession(path, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: file });
   }
 
   // The Confirm and Cancel buttons. Only a click here (a real browser event, with this visitor's session token) can send a
@@ -418,6 +428,11 @@
     "textarea{flex:1;resize:none;border:1px solid #bcc5d0;border-radius:8px;padding:8px 10px;font-size:14px;line-height:1.4;max-height:96px;color:#1f2933;background:#fff}" +
     ".send{border:0;border-radius:8px;background:" + COLOR + ";color:#fff;padding:9px 14px;font-size:14px;cursor:pointer}" +
     ".send:disabled{opacity:.5;cursor:not-allowed}" +
+    ".attach{display:flex;align-items:center;justify-content:center;border:1px solid #bcc5d0;border-radius:8px;background:#fff;color:#52606d;padding:8px;cursor:pointer}" +
+    ".attach[hidden]{display:none}" +
+    ".attach svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}" +
+    ".attach:disabled{opacity:.5;cursor:not-allowed}" +
+    ".attach:focus-visible{outline:3px solid #f5a524;outline-offset:2px}" +
     ".sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}" +
     "@media (max-width:480px){.panel{right:0;bottom:0;left:0;top:0;width:100%;max-width:none;height:100%;max-height:none;border-radius:0}.launcher{right:14px;bottom:14px}.panel.open~.launcher{display:none}textarea{font-size:16px}}";
 
@@ -478,6 +493,20 @@
     input.placeholder = "Type your message…";
     var send = el("button", "send", "Send");
     send.type = "submit";
+    // Shown only when the backend says files are accepted.
+    var attach = el("button", "attach");
+    attach.type = "button";
+    attach.hidden = true;
+    attach.setAttribute("aria-label", "Send a photo or document");
+    attach.title = "Send a photo, PDF or Word file";
+    attach.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5"/></svg>';
+    var picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = "image/jpeg,image/png,image/webp,application/pdf,.docx";
+    picker.hidden = true;
+    var maxFileBytes = 0;
+    form.appendChild(attach);
+    form.appendChild(picker);
     form.appendChild(label);
     form.appendChild(input);
     form.appendChild(send);
@@ -492,6 +521,26 @@
     var conversationId = null;
     var busy = false;
     var greeted = false;
+    var opening = null; // the greeting bubble, while nothing else has been said
+
+    function applyConfig(config) {
+      if (!config) return;
+      if (config.attachment_max_bytes > 0) {
+        maxFileBytes = config.attachment_max_bytes;
+        attach.hidden = false;
+      }
+      if (!TAG_TITLE && typeof config.chatbot_name === "string" && config.chatbot_name.trim()) {
+        title = config.chatbot_name.trim().slice(0, 40);
+        heading.textContent = title;
+        panel.setAttribute("aria-label", title);
+      }
+      if (!TAG_GREETING && typeof config.greeting === "string" && config.greeting.trim()) greeting = config.greeting.trim().slice(0, 300);
+      // Settings that arrived late replace the default greeting, as long as nothing else has been said yet.
+      if (opening && log.children.length === 1 && log.firstChild === opening) opening.textContent = greeting;
+    }
+    // Asked as soon as the page loads, not when the chat is opened: it wakes a sleeping server early, so that the first
+    // reply does not have to wait for it, and the name and greeting are usually ready.
+    var configured = loadConfig(applyConfig).then(applyConfig);
 
     function scroll() { log.scrollTop = log.scrollHeight; }
     function bubble(kind, text, rich) {
@@ -506,6 +555,7 @@
     function setBusy(value) {
       busy = value;
       send.disabled = value;
+      attach.disabled = value;
       input.disabled = value;
       again.disabled = value;
     }
@@ -660,41 +710,79 @@
         },
         function (error) {
           typing.remove();
-          userNode.classList.add("failed");
-          if (error.status === 404 && conversationId) forgetConversation(); // that conversation is gone: the retry starts a new one
-          var box = el("div", "error");
-          box.setAttribute("role", "alert");
-          box.appendChild(el("div", "", error.message || "Something went wrong. Please try again."));
-          if (error.status !== 403) {
-            var retry = el("button", "retry", "Retry");
-            retry.type = "button";
-            retry.addEventListener("click", function () {
-              box.remove();
-              deliver(text, userNode);
-            });
-            box.appendChild(retry);
-            if (error.status === 429 && error.retryAfter) {
-              // Asked to slow down: Retry waits (at most a minute; a longer limit says so in the message above).
-              var left = Math.min(error.retryAfter, 60);
-              retry.disabled = true;
-              var tick = setInterval(function () {
-                left -= 1;
-                if (left <= 0 || !box.isConnected) {
-                  clearInterval(tick);
-                  retry.disabled = false;
-                  retry.textContent = "Retry";
-                } else {
-                  retry.textContent = "Retry in " + left + " s";
-                }
-              }, 1000);
-              retry.textContent = "Retry in " + left + " s";
-            }
-          }
-          log.appendChild(box);
-          scroll();
-          setBusy(false);
+          failed(error, userNode, function () { deliver(text, userNode); });
         }
       );
+    }
+
+    // Something could not be sent: say why, and offer another try where one could work (`again` is empty where it cannot).
+    function failed(error, userNode, again) {
+      userNode.classList.add("failed");
+      if (error.status === 404 && conversationId) forgetConversation(); // that conversation is gone: the retry starts a new one
+      var box = el("div", "error");
+      box.setAttribute("role", "alert");
+      box.appendChild(el("div", "", error.message || "Something went wrong. Please try again."));
+      if (again && error.status !== 403) {
+        var retry = el("button", "retry", "Retry");
+        retry.type = "button";
+        retry.addEventListener("click", function () {
+          box.remove();
+          again();
+        });
+        box.appendChild(retry);
+        if (error.status === 429 && error.retryAfter) {
+          // Asked to slow down: Retry waits (at most a minute; a longer limit says so in the message above).
+          var left = Math.min(error.retryAfter, 60);
+          retry.disabled = true;
+          var tick = setInterval(function () {
+            left -= 1;
+            if (left <= 0 || !box.isConnected) {
+              clearInterval(tick);
+              retry.disabled = false;
+              retry.textContent = "Retry";
+            } else {
+              retry.textContent = "Retry in " + left + " s";
+            }
+          }, 1000);
+          retry.textContent = "Retry in " + left + " s";
+        }
+      }
+      log.appendChild(box);
+      scroll();
+      setBusy(false);
+    }
+
+    function deliverFile(file, userNode) {
+      setBusy(true);
+      var sending = el("div", "status", "Sending your file…");
+      sending.setAttribute("role", "status");
+      log.appendChild(sending);
+      scroll();
+      sendFile(file, conversationId).then(
+        function (result) {
+          sending.remove();
+          conversationId = result.conversation_id;
+          save(CONVERSATION_KEY, conversationId);
+          userNode.classList.remove("failed");
+          userNode.textContent = result.user_message.content;
+          assistantMessage(result.assistant_message);
+          setBusy(false);
+          input.focus();
+        },
+        function (error) {
+          sending.remove();
+          var useless = error.status === 413 || error.status === 415; // the same file would be refused again
+          failed(error, userNode, useless ? null : function () { deliverFile(file, userNode); });
+        }
+      );
+    }
+
+    function chooseFile(file) {
+      if (!file || busy) return;
+      var userNode = bubble("user", "Attached file: " + maskAbuse(file.name), false);
+      if (!file.size) failed(new ApiError("That file is empty.", 415), userNode, null);
+      else if (file.size > maxFileBytes) failed(new ApiError("That file is too big. The most is " + Math.round(maxFileBytes / 100000) / 10 + " MB.", 413), userNode, null);
+      else deliverFile(file, userNode);
     }
 
     function openPanel() {
@@ -703,19 +791,7 @@
       launcher.setAttribute("aria-label", "Close chat");
       if (!greeted) {
         greeted = true;
-        var apply = function (config) {
-          if (!config) return;
-          if (!TAG_TITLE && typeof config.chatbot_name === "string" && config.chatbot_name.trim()) {
-            title = config.chatbot_name.trim().slice(0, 40);
-            heading.textContent = title;
-            panel.setAttribute("aria-label", title);
-          }
-          if (!TAG_GREETING && typeof config.greeting === "string" && config.greeting.trim()) greeting = config.greeting.trim().slice(0, 300);
-          // Settings that arrived late replace the default greeting, as long as nothing else has been said yet.
-          if (opening && log.children.length === 1 && log.firstChild === opening) opening.textContent = greeting;
-        };
-        var opening = null;
-        var configured = loadConfig(apply).then(apply);
+        ensureSession().catch(function () {}); // ready before the first message is typed; a problem shows when it is sent
         Promise.all([restore(), configured]).then(function (results) {
           if (!results[0] && !log.children.length) opening = bubble("bot", greeting, false);
           input.focus();
@@ -734,6 +810,12 @@
       else openPanel();
     }
 
+    attach.addEventListener("click", function () { picker.click(); });
+    picker.addEventListener("change", function () {
+      var file = picker.files && picker.files[0];
+      picker.value = ""; // so that the same file can be chosen again
+      chooseFile(file);
+    });
     launcher.addEventListener("click", toggle);
     close.addEventListener("click", closePanel);
     again.addEventListener("click", function () {

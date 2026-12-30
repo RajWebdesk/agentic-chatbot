@@ -22,6 +22,7 @@ EXPECTED = {
     ("POST", "/api/session"): WIDGET,
     ("GET", "/api/widget-config"): WIDGET,
     ("POST", "/api/chat"): VISITOR,
+    ("POST", "/api/attachments"): VISITOR,
     ("GET", "/api/conversations/{conversation_id}/messages"): VISITOR,
     ("POST", "/api/actions/{action_id}/confirm"): VISITOR,
     ("POST", "/api/actions/{action_id}/cancel"): VISITOR,

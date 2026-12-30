@@ -26,7 +26,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.knowledge.storage import from_settings
 from app.models import Project
-from app.retention import delete_project, delete_visitor_data, preview, purge
+from app.retention import delete_project, delete_visitor_data, preview, purge, remove_files
 
 
 def _is_limited_role(db) -> bool:
@@ -41,7 +41,10 @@ def _purge_every(hours: float, project_id: uuid.UUID | None, sleep=time.sleep, r
             with SessionLocal() as db:
                 counts = purge(db, project_id=project_id)
                 db.commit()
+            remove_files(lambda: from_settings(settings), counts)
             print("Removed:", counts.as_dict(), flush=True)
+            for note in counts.notes:
+                print("Note:", note, flush=True)
         except Exception as error:  # noqa: BLE001 - the worker must survive a database restart
             print("Clean-up failed, will try again:", type(error).__name__, flush=True)
         done += 1
@@ -76,11 +79,15 @@ def main(argv: list[str] | None = None) -> int:
             counts = purge(db, project_id=args.project)
             if args.dry_run:
                 db.rollback()
+                counts.files = len(counts.file_keys)
                 print("Dry run, nothing removed. Would remove:", counts.as_dict())
             else:
                 db.commit()
+                remove_files(lambda: from_settings(settings), counts)
                 print("Removed:", counts.as_dict())
-            return 0
+            for note in counts.notes:
+                print("Note:", note)
+            return 1 if counts.notes else 0
 
         if db.get(Project, args.project) is None:
             print("No such project.")
@@ -92,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "visitor-data":
             counts = delete_visitor_data(db, args.project)
             db.commit()
+            remove_files(lambda: from_settings(settings), counts)
         else:
             counts = delete_project(db, args.project, from_settings(settings))
         print("Removed:", counts.as_dict())

@@ -27,7 +27,12 @@ from app.ai.types import (
 logger = logging.getLogger(__name__)
 
 
-def _to_openai_tool_call(call: ToolCallRequest) -> dict[str, Any]:
+# A tool call the BACKEND made (app/agent/presearch.py) has no signature from the model. Gemini 3 refuses a tool call
+# without one unless it carries this documented placeholder.
+_GEMINI_UNSIGNED = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+
+
+def _to_openai_tool_call(call: ToolCallRequest, unsigned: dict[str, Any] | None = None) -> dict[str, Any]:
     sent: dict[str, Any] = {
         "id": call.id,
         "type": "function",
@@ -35,10 +40,12 @@ def _to_openai_tool_call(call: ToolCallRequest) -> dict[str, Any]:
     }
     if call.provider_data:
         sent["extra_content"] = call.provider_data  # handed back unchanged (see ToolCallRequest)
+    elif unsigned and call.id.startswith("backend_"):
+        sent["extra_content"] = unsigned
     return sent
 
 
-def _to_openai_message(message: ChatMessage) -> dict[str, Any]:
+def _to_openai_message(message: ChatMessage, unsigned: dict[str, Any] | None = None) -> dict[str, Any]:
     """Convert our message into the shape OpenAI expects."""
     if message.role == "tool":
         return {"role": "tool", "tool_call_id": message.tool_call_id, "content": message.content}
@@ -46,8 +53,11 @@ def _to_openai_message(message: ChatMessage) -> dict[str, Any]:
         return {
             "role": "assistant",
             "content": message.content or None,
-            "tool_calls": [_to_openai_tool_call(call) for call in message.tool_calls],
+            "tool_calls": [_to_openai_tool_call(call, unsigned) for call in message.tool_calls],
         }
+    if message.image:
+        picture = {"type": "image_url", "image_url": {"url": message.image}}
+        return {"role": message.role, "content": [{"type": "text", "text": message.content}, picture]}
     return {"role": message.role, "content": message.content}
 
 
@@ -67,10 +77,12 @@ class OpenAIService:
         send_store_flag: bool = True,
         reasoning_effort: str | None = None,
         generation: GenerationParams | None = None,
+        unsigned_call_data: dict[str, Any] | None = None,
     ) -> None:
         self.model = model
         self.max_output_tokens = max_output_tokens
         self.send_store_flag = send_store_flag
+        self.unsigned_call_data = unsigned_call_data
         self.reasoning_effort = reasoning_effort
         # Sampling settings that are set and supported by the model (see app/ai/model_settings.py).
         self.generation = generation or GenerationParams()
@@ -91,7 +103,7 @@ class OpenAIService:
     def generate(
         self, messages: Sequence[ChatMessage], tools: Sequence[Mapping[str, Any]] = ()
     ) -> ModelResponse:
-        payload = [_to_openai_message(m) for m in messages]
+        payload = [_to_openai_message(m, self.unsigned_call_data) for m in messages]
         if not any(m.role == "system" for m in messages):
             payload.insert(0, {"role": "system", "content": BASIC_SYSTEM_PROMPT})
 
