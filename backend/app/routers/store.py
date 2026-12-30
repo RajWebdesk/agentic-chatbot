@@ -18,12 +18,10 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import shopify_identity
 from app.access import Permission
-from app.config import settings
 from app.db import get_db
 from app.deps import allowed_in_project, get_current_user_id
-from app.models import ShopifyIdentity, StoreConnection
+from app.models import StoreConnection
 from app.release import ReleasingRoute
 from app.security.crypto import SecretsError, get_token_cipher
 from app.stores.connections import (
@@ -59,20 +57,6 @@ class StoreOut(BaseModel):
     status: str | None = None  # "active" or "disabled"
     shop_name: str | None = None  # only known right after connecting
     updated_at: datetime | None = None
-
-
-class IdentityOut(BaseModel):
-    """Recognising signed-in Shopify customers. Never holds the secret."""
-
-    available: bool  # switched on on this server
-    enabled: bool = False  # a secret is saved for the connected store
-    last_confirmed_at: datetime | None = None  # the last time Shopify sent a request signed with it
-
-
-class IdentityIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    secret: str  # the Shopify app's client secret
 
 
 def get_store_verifier():
@@ -161,60 +145,4 @@ def disconnect_store(
         raise HTTPException(status_code=404, detail="This project has no store connection.")
     db.commit()
     logger.info("store disconnected from the dashboard (project=%s, by=%s)", project_id, user_id)
-    return Response(status_code=204)
-
-
-# ---------------------------------------------------------------- signed-in Shopify customers (D-106)
-
-
-def _identity(db: Session, project_id: uuid.UUID) -> IdentityOut:
-    if not settings.shopify_identity_enabled:
-        return IdentityOut(available=False)
-    connection = _connection(db, project_id)
-    row = db.get(ShopifyIdentity, project_id)
-    if row is None or connection is None or connection.status != "active" or connection.platform != "shopify":
-        return IdentityOut(available=True)
-    return IdentityOut(available=True, enabled=True, last_confirmed_at=row.last_seen_at)
-
-
-@router.get("/identity", response_model=IdentityOut)
-def read_identity(
-    project_id: uuid.UUID = Depends(allowed_in_project(Permission.VIEW_PROJECT)), db: Session = Depends(get_db)
-) -> IdentityOut:
-    return _identity(db, project_id)
-
-
-@router.put("/identity", response_model=IdentityOut)
-def save_identity(
-    body: IdentityIn,
-    project_id: uuid.UUID = Depends(allowed_in_project(Permission.MANAGE_STORE)),
-    user_id: uuid.UUID = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
-) -> IdentityOut:
-    if not settings.shopify_identity_enabled:
-        raise HTTPException(status_code=404, detail="Recognising signed-in customers is not switched on on this server.")
-    try:
-        cipher = get_token_cipher()
-    except SecretsError:
-        raise HTTPException(status_code=503, detail=NOT_SET_UP) from None
-    try:
-        shopify_identity.save_secret(db, cipher, project_id=project_id, secret=body.secret)
-    except StoreConnectionError as error:
-        db.rollback()
-        raise HTTPException(status_code=422, detail=str(error)) from None
-    db.commit()
-    logger.info("signed-in customers switched on (project=%s, by=%s)", project_id, user_id)
-    return _identity(db, project_id)
-
-
-@router.delete("/identity", status_code=204)
-def remove_identity(
-    project_id: uuid.UUID = Depends(allowed_in_project(Permission.MANAGE_STORE)),
-    user_id: uuid.UUID = Depends(get_current_user_id),
-    db: Session = Depends(get_db),
-) -> Response:
-    if not settings.shopify_identity_enabled or not shopify_identity.remove_secret(db, project_id):
-        raise HTTPException(status_code=404, detail="Recognising signed-in customers is not switched on.")
-    db.commit()
-    logger.info("signed-in customers switched off (project=%s, by=%s)", project_id, user_id)
     return Response(status_code=204)

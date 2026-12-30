@@ -24,7 +24,7 @@ from app.ai.model_settings import GenerationParams
 from app.config import settings
 from app.db import get_db
 from app.deps import allowed_in_project
-from app.models import ChatAttachment, Conversation, Message, ProjectSettings, SessionCustomer, ToolCall, UsageRecord, VerifiedOrder
+from app.models import ChatAttachment, Conversation, Message, ProjectSettings, ToolCall, UsageRecord, VerifiedOrder
 from app.release import ReleasingRoute
 
 router = APIRouter(prefix="/api/projects/{project_id}", route_class=ReleasingRoute)
@@ -35,21 +35,12 @@ PREVIEW_CHARS = 140
 # ---------------------------------------------------------------- shapes
 
 
-class Customer(BaseModel):
-    """A shopper who was signed in to the Shopify store (app/shopify_identity.py)."""
-
-    id: str
-    name: str | None  # None when the store's token may not read customers
-    email: str | None
-
-
 class Visitor(BaseModel):
-    """Who a chat belongs to: a short code per browser session, any order they proved is theirs (order number plus email or
-    phone, app/order_verification.py) and, for a shopper signed in to a Shopify store, who the store says they are."""
+    """Who a chat belongs to, without knowing who they are: a short code per browser session, and any order they proved is
+    theirs (order number plus email or phone, app/order_verification.py). No personal details."""
 
     visitor_code: str | None = None  # empty for old development conversations made before sessions existed
     verified_orders: list[str] = []
-    customer: Customer | None = None
 
 
 class ConversationItem(Visitor):
@@ -148,18 +139,11 @@ def _visitors(db: Session, project_id: uuid.UUID, conversations: list[Conversati
         .order_by(VerifiedOrder.verified_at, VerifiedOrder.order_number)
     ):
         orders.setdefault(session_id, []).append(number)
-    customers: dict[uuid.UUID, Customer] = {}
-    if settings.shopify_identity_enabled:
-        for row in db.scalars(
-            select(SessionCustomer).where(SessionCustomer.project_id == project_id, SessionCustomer.session_id.in_(sessions))
-        ):
-            customers[row.session_id] = Customer(id=row.customer_id, name=row.name, email=row.email)
     return {
         c.id: {
             # The start of the session's id. Seeing it gives no access: a session token also needs the backend's signature.
             "visitor_code": c.session_id.hex[:6].upper() if c.session_id else None,
             "verified_orders": orders.get(c.session_id, []),
-            "customer": customers.get(c.session_id),
         }
         for c in conversations
     }

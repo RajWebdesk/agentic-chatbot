@@ -138,11 +138,7 @@ export const assignableRoles = (role: Role): Role[] => (role === "owner" ? ["own
 export const canTouch = (actor: Role, target: Role) => canEdit(actor) && (actor === "owner" || target !== "owner");
 
 // Who a chat belongs to, without personal details: a code per browser, and the orders that visitor proved are theirs.
-export type Customer = { id: string; name: string | null; email: string | null };
-
-export type Visitor = { visitor_code: string | null; verified_orders: string[]; customer: Customer | null };
-
-export type IdentityState = { available: boolean; enabled: boolean; last_confirmed_at: string | null };
+export type Visitor = { visitor_code: string | null; verified_orders: string[] };
 export type ConversationItem = Visitor & {
   id: string;
   status: string;

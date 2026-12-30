@@ -56,7 +56,7 @@ A project already made in another region cannot be moved: create a new one. Dele
    Paste the owner string (right-click; nothing shows) and press Enter, type `yes`, then enter the second password twice.
    Warnings saying `could not parse statement` are harmless. It must end with `Done`. If it prints a note about Neon Auth's
    accounts, switch Auth on (step 4) and run it again, pressing Enter at the password question.
-4. Check in Neon's **SQL Editor**. Expected: `0022`, then `true`.
+4. Check in Neon's **SQL Editor**. Expected: `0023`, then `true`.
 
    ```sql
    select version_num from alembic_version;
@@ -196,33 +196,6 @@ Customers can send a bill or a photo. **Do these in this order.**
 Files are kept in your private bucket, at most 5 MB each and 200 MB per project (`LIMIT_ATTACHMENT*` settings). There is **no
 virus scan**: treat a customer's file like an email attachment. Tell your customers in your privacy policy that they can send
 files and how long you keep them.
-
-## 13. Signed-in Shopify customers
-
-Shows in your dashboard which of your store's signed-in customers a chat belongs to. **Do these in this order.**
-Shopify's screen names may differ slightly from the ones below.
-
-1. Apply the database change (step 2.3 again, pressing Enter at the password question). It adds two tables,
-   `shopify_identity` and `session_customers`.
-2. Push the code to GitHub and wait until Render shows **Live**.
-3. In Render: your service > **Environment** > **Add environment variable**: `SHOPIFY_IDENTITY_ENABLED` = `true`. Save.
-4. In the askbott dashboard, open the project's **Store** section and copy the **App proxy address** under "Signed-in customers".
-5. In Shopify's Dev Dashboard (https://dev.shopify.com/dashboard), open your app (or create one for this store):
-   **Versions** > **Create a version**.
-   - **App proxy**: subpath prefix `apps`, subpath `askbott`, proxy URL = the address you copied.
-   - **Access scopes**: add `write_app_proxy`. Keep the ones already there.
-6. Release the version, install the app on your store (or approve its new permissions), then copy its **client secret** from
-   the app's **Settings** page.
-7. Back in askbott: paste the client secret and press **Save secret**. Never paste it into a chat or an email.
-8. Optional, for names and emails instead of a customer number: the app whose **Admin token** askbott already holds needs the
-   `read_customers` scope and Shopify's **protected customer data** access for name and email. If Shopify gives you a new
-   token, save it in askbott.
-9. Test: sign in on your store as a test customer, open the chat and send a message. In the dashboard the chat shows
-   **Signed in: ...**, and the Store section shows **Working**.
-
-Add to your privacy policy that chats of signed-in customers are linked to their account for your support team.
-To stop: **Switch off** in the Store section. The reference for Shopify's side is
-https://shopify.dev/docs/apps/build/online-store/app-proxies.
 
 ## Updating later
 

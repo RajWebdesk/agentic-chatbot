@@ -18,7 +18,7 @@ from app.logging_setup import RequestContextMiddleware
 from app.logging_setup import configure as configure_logging
 from app.models import ConnectionTest
 from app.release import ReleasingRoute
-from app.routers import actions, attachments, chat, identity, insights, knowledge, me, projects, requests, session, store
+from app.routers import actions, attachments, chat, insights, knowledge, me, projects, requests, session, store
 from app.security.headers import SecurityHeadersMiddleware
 from app.security.limits_http import RequestLimitsMiddleware
 from app.startup_checks import enforce as enforce_safe_settings
@@ -81,7 +81,6 @@ register_error_handlers(app)
 app.include_router(actions.router)
 app.include_router(attachments.router)
 app.include_router(chat.router)
-app.include_router(identity.router)
 app.include_router(insights.router)
 app.include_router(knowledge.router)
 app.include_router(me.router)

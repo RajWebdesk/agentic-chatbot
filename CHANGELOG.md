@@ -9,9 +9,8 @@ Important changes to the project, newest first. Format loosely follows "Keep a C
 - With `ATTACHMENTS_AI_READ=true` the assistant reads the file and answers about it, and asks the team only when needed (D-104). Read Google's free-key terms first.
 - Turn on with `ATTACHMENTS_ENABLED=true` after applying the migration (`docs/GO_LIVE.md`).
 
-### Added (2026-12-30; D-106, migration 0022, off by default)
-- On a Shopify store, the dashboard shows which signed-in customer a chat belongs to (`docs/GO_LIVE.md` section 13).
-- Signing out or switching customer on the store starts a fresh chat on that browser.
+### Removed (2026-12-30; D-107, migration 0023)
+- Recognising signed-in Shopify customers. Its two tables are dropped.
 
 ### Added (2026-12-30; D-105, no migration)
 - Each conversation in the dashboard shows a visitor code, and the order numbers that visitor proved were theirs.

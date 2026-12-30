@@ -104,12 +104,6 @@ def read_token(token: str) -> tuple[uuid.UUID, uuid.UUID]:
     return uuid.UUID(bytes=payload[:16]), uuid.UUID(bytes=payload[16:])
 
 
-def keyed_digest(purpose: str, text: str) -> str:
-    """HMAC of `text` with the session key for another purpose. The purpose is part of what is signed, so a value made
-    for one use can never pass as another (or as a session token)."""
-    return hmac.new(_signing_key(), f"{purpose}:{text}".encode("utf-8"), hashlib.sha256).hexdigest()
-
-
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 

@@ -3,7 +3,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { StoreState } from "../../../../lib/dashboardApi";
 import { jsonInit, useDashboardApi } from "../../../../lib/useDashboardApi";
-import ShopifyIdentity from "./ShopifyIdentity";
 
 type Platform = "shopify" | "bigcommerce" | "magento";
 
@@ -36,7 +35,7 @@ const PLATFORMS: Record<Platform, { name: string; address: string; placeholder: 
 // The project's store (plan tasks 7.6 and 7.14; Phase 9). The private token is typed here once, sent over the secure
 // connection, checked against the store and stored encrypted by the backend. It is never shown again: this page can only
 // replace it. Owner and admin may connect or switch it off; everyone in the project may see whether it is connected.
-export default function StoreSection({ projectId, widgetId, editable }: { projectId: string; widgetId: string; editable: boolean }) {
+export default function StoreSection({ projectId, editable }: { projectId: string; editable: boolean }) {
   const api = useDashboardApi();
   const url = `/api/projects/${projectId}/store`;
   const [state, setState] = useState<StoreState | null>(null);
@@ -166,9 +165,6 @@ export default function StoreSection({ projectId, widgetId, editable }: { projec
             )}
           </div>
         </form>
-      )}
-      {state.connected && state.platform === "shopify" && (
-        <ShopifyIdentity key={state.updated_at} projectId={projectId} widgetId={widgetId} editable={editable} />
       )}
     </>
   );
