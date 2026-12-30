@@ -17,12 +17,15 @@ SIGNED_IN = "signed-in dashboard user"
 WIDGET = "widget id plus an allowed website"
 OPEN = "anyone (no data)"
 DEV = "development only"
+SHOPIFY = "Shopify, signed with the store app's secret"
 
 EXPECTED = {
     ("POST", "/api/session"): WIDGET,
     ("GET", "/api/widget-config"): WIDGET,
     ("POST", "/api/chat"): VISITOR,
     ("POST", "/api/attachments"): VISITOR,
+    ("POST", "/api/identity"): VISITOR,
+    ("GET", "/api/shopify/proxy/{widget_id}/identity"): SHOPIFY,
     ("GET", "/api/conversations/{conversation_id}/messages"): VISITOR,
     ("POST", "/api/actions/{action_id}/confirm"): VISITOR,
     ("POST", "/api/actions/{action_id}/cancel"): VISITOR,

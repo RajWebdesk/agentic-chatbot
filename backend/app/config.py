@@ -237,6 +237,9 @@ class Settings(BaseSettings):
     # Google's FREE key may use it, people there may read it, and its terms say not to send personal information.
     attachments_ai_read: bool = False
     attachment_max_bytes: int = Field(default=5_000_000, ge=1)
+    # Recognise shoppers who are signed in to a Shopify store and show them in the dashboard (app/shopify_identity.py). OFF until
+    # migration 0022 is applied to the database.
+    shopify_identity_enabled: bool = False
     limit_attachments_per_session_day: int = Field(default=5, ge=0)
     limit_attachments_per_project_day: int = Field(default=100, ge=0)
     limit_attachment_bytes_per_project: int = Field(default=200_000_000, ge=0)  # everything kept at once; storage is not free

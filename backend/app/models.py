@@ -471,6 +471,41 @@ class VisitorCart(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ShopifyIdentity(Base):
+    """The client secret of the store's Shopify app, ENCRYPTED: it checks Shopify's signature on "who is signed in" (D-106)."""
+
+    __tablename__ = "shopify_identity"
+    __table_args__ = (CheckConstraint("key_version >= 1", name="ck_shopify_identity_key_version"),)
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    encrypted_secret: Mapped[str] = mapped_column(Text)
+    key_version: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # last correctly signed request
+
+
+class SessionCustomer(Base):
+    """The signed-in store customer behind a visitor session (D-106). For the owner's dashboard only: never given to the AI."""
+
+    __tablename__ = "session_customers"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["session_id", "project_id"],
+            ["visitor_sessions.id", "visitor_sessions.project_id"],
+            name="fk_session_customers_session_project",
+            ondelete="CASCADE",
+        ),
+        Index("ix_session_customers_project", "project_id"),
+    )
+
+    session_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    customer_id: Mapped[str] = mapped_column(String(20))
+    name: Mapped[str | None] = mapped_column(String(200))
+    email: Mapped[str | None] = mapped_column(String(320))
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class VerifiedOrder(Base):
     """This visitor session proved it owns this order (Phase 9, D-085). The proof (order number plus email or phone) is
     checked by the backend and never stored; this row only says that it passed, and when."""

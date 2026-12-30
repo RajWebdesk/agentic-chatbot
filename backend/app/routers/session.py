@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from app.client_address import client_hash
 from app.config import settings
 from app.db import get_db
-from app.models import ProjectSettings
+from app.models import ProjectSettings, ShopifyIdentity, StoreConnection
 from app.release import ReleasingRoute
 from app.sessions import SessionError, find_widget_project, open_session
 
@@ -53,6 +53,7 @@ class WidgetConfigOut(BaseModel):
     chatbot_name: str | None
     greeting: str | None
     attachment_max_bytes: int | None = None  # present only when the chat may send files
+    shopify_identity: bool | None = None  # present only when a signed-in Shopify shopper can be recognised
 
 
 @router.get("/widget-config", response_model=WidgetConfigOut, response_model_exclude_unset=True)
@@ -70,4 +71,11 @@ def widget_config(
         select(ProjectSettings.chatbot_name, ProjectSettings.greeting).where(ProjectSettings.project_id == project.id)
     ).first()
     files = {"attachment_max_bytes": settings.attachment_max_bytes} if settings.attachments_enabled else {}
-    return WidgetConfigOut(chatbot_name=row.chatbot_name if row else None, greeting=row.greeting if row else None, **files)
+    shopper = {}
+    if settings.shopify_identity_enabled and db.scalar(
+        select(ShopifyIdentity.project_id)
+        .join(StoreConnection, StoreConnection.project_id == ShopifyIdentity.project_id)
+        .where(ShopifyIdentity.project_id == project.id, StoreConnection.status == "active", StoreConnection.platform == "shopify")
+    ):
+        shopper = {"shopify_identity": True}
+    return WidgetConfigOut(chatbot_name=row.chatbot_name if row else None, greeting=row.greeting if row else None, **files, **shopper)

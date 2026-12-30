@@ -181,7 +181,7 @@ export default function ProjectPanel() {
             <RequestsSection projectId={project.id} />
           </Panel>
           <Panel anchor="store" active={active}>
-            <StoreSection projectId={project.id} editable={canEdit(role)} />
+            <StoreSection projectId={project.id} widgetId={project.public_widget_id} editable={canEdit(role)} />
           </Panel>
           <Panel anchor="websites" active={active}>
             {feedback("websites")}

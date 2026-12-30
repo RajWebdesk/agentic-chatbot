@@ -15,6 +15,10 @@
  *
  * When the backend says files are accepted (`attachment_max_bytes` in the settings), a paperclip button lets the customer
  * send a photo or document (POST /api/attachments). The backend decides whether the assistant reads it or only the team.
+ *
+ * On a Shopify store with `shopify_identity` in the settings, it asks the store who is signed in (the app proxy path below)
+ * and hands the backend's signed proof back (POST /api/identity), so the owner can see whose chat it is (D-106). When the
+ * shopper signs out, or someone else signs in, the earlier chat is closed on this browser before anything is shown.
  */
 (function () {
   "use strict";
@@ -37,6 +41,7 @@
       API_URL = "";
     }
   }
+  var IDENTITY_PATH = "/apps/askbott/identity"; // the store's own address: Shopify forwards it to the backend, signed
   var MAX_CHARS = 2000; // the backend is the real limit
   var TIMEOUT_MS = 70000; // the backend may wait about 30 s for the AI, plus one retry
 
@@ -49,6 +54,7 @@
   var memory = {};
   var SESSION_KEY = "webdesk.chat." + WIDGET_ID + ".session";
   var CONVERSATION_KEY = "webdesk.chat." + WIDGET_ID + ".conversation"; // only an id, not a secret; the messages stay on the server
+  var CUSTOMER_KEY = "webdesk.chat." + WIDGET_ID + ".customer"; // a tag that changes with the signed-in person; not their number
   function load(key) {
     try {
       return window.localStorage.getItem(key);
@@ -147,8 +153,10 @@
   // The assistant's name and greeting as saved in the dashboard. Never holds the chat up: after a few seconds, or on any
   // error, the defaults stay.
   // A backend that was asleep can answer later than that: `late` is then called with the settings when they arrive.
+  var settingsRequest = null; // the settings themselves, however late they arrive (null if they cannot be had)
   function loadConfig(late) {
     var asked = request("/api/widget-config", { method: "GET", headers: { "X-Widget-Id": WIDGET_ID } }).catch(function () { return null; });
+    settingsRequest = asked;
     return new Promise(function (resolve) {
       var gaveUp = false;
       var timer = setTimeout(function () { gaveUp = true; resolve(null); }, 4000);
@@ -183,6 +191,8 @@
     return sessionRequest;
   }
 
+  var recognised = null; // the check of who is signed in: once per page load, and again after a new session
+
   // A chat call with the session token. If the session has ended (401) a new one is started and the call tried once more.
   function withSession(path, init, attempt) {
     return ensureSession().then(function (token) {
@@ -191,6 +201,7 @@
       return request(path, { method: init.method, headers: headers, body: init.body }).catch(function (error) {
         if (error.status === 401 && !attempt) {
           save(SESSION_KEY, null);
+          if (path !== "/api/identity") recognised = null; // the new session is not linked to anyone yet
           return withSession(path, init, 1);
         }
         throw error;
@@ -221,6 +232,26 @@
 
   function getHistory(conversationId) {
     return withSession("/api/conversations/" + encodeURIComponent(conversationId) + "/messages", { method: "GET", headers: {} });
+  }
+
+  // ---------------------------------------------------------------- who is signed in (Shopify storefronts only)
+  // {customer: false}, {customer: true, proof, who}, or null when the store could not say.
+  function askStore() {
+    var controller = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 10000) : null;
+    var options = { method: "GET", credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } };
+    if (controller) options.signal = controller.signal;
+    return fetch(IDENTITY_PATH, options)
+      .then(function (response) { return response.ok ? response.json() : null; })
+      .catch(function () { return null; })
+      .then(function (answer) {
+        if (timer) clearTimeout(timer);
+        return answer && typeof answer.customer === "boolean" ? answer : null;
+      });
+  }
+
+  function sendProof(proof) {
+    return withSession("/api/identity", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ proof: proof }) });
   }
 
   // ---------------------------------------------------------------- the shopper's own cart (Shopify storefronts only)
@@ -552,6 +583,45 @@
       return node;
     }
 
+    // The next person on this browser must not see, or add to, the last person's chat.
+    function startOver() {
+      save(SESSION_KEY, null);
+      save(CUSTOMER_KEY, null);
+      forgetConversation();
+      log.textContent = "";
+      opening = null;
+    }
+
+    // Checked before an earlier conversation is shown or anything is sent. A signed-in shopper's chat is kept only when the
+    // store confirms the same shopper: if it says otherwise, or cannot say, a fresh chat starts.
+    function recognise() {
+      if (!window.Shopify || typeof fetch !== "function") return Promise.resolve();
+      if (!recognised) {
+        recognised = settingsRequest.then(function (config) {
+          var before = load(CUSTOMER_KEY);
+          if (config && !config.shopify_identity) return; // the owner has not switched this on
+          return (config ? askStore() : Promise.resolve(null)).then(function (answer) {
+            if (!answer || !answer.customer) {
+              if (before) startOver();
+              return;
+            }
+            if (before && before !== answer.who) startOver();
+            return sendProof(answer.proof)
+              .catch(function (error) {
+                if (error.status !== 409) throw error;
+                startOver(); // this session already belongs to someone else
+                return sendProof(answer.proof);
+              })
+              .then(
+                function () { save(CUSTOMER_KEY, answer.who); },
+                function () {} // not linked this time: the chat still works
+              );
+          });
+        });
+      }
+      return recognised;
+    }
+
     function setBusy(value) {
       busy = value;
       send.disabled = value;
@@ -690,7 +760,7 @@
       typing.setAttribute("role", "status");
       log.appendChild(typing);
       scroll();
-      readBrowserCart().then(function (cart) {
+      recognise().then(readBrowserCart).then(function (cart) {
         // A snapshot the backend cannot accept must never stop the chat: try once more without it.
         return sendMessage(text, conversationId, cart).catch(function (error) {
           if (cart && error.status === 422) return sendMessage(text, conversationId, null);
@@ -699,6 +769,7 @@
       }).then(
         function (result) {
           typing.remove();
+          if (!userNode.isConnected) log.appendChild(userNode);
           conversationId = result.conversation_id;
           save(CONVERSATION_KEY, conversationId);
           userNode.classList.remove("failed");
@@ -717,6 +788,7 @@
 
     // Something could not be sent: say why, and offer another try where one could work (`again` is empty where it cannot).
     function failed(error, userNode, again) {
+      if (!userNode.isConnected) log.appendChild(userNode); // a change of shopper cleared the chat while this was on its way
       userNode.classList.add("failed");
       if (error.status === 404 && conversationId) forgetConversation(); // that conversation is gone: the retry starts a new one
       var box = el("div", "error");
@@ -758,9 +830,10 @@
       sending.setAttribute("role", "status");
       log.appendChild(sending);
       scroll();
-      sendFile(file, conversationId).then(
+      recognise().then(function () { return sendFile(file, conversationId); }).then(
         function (result) {
           sending.remove();
+          if (!userNode.isConnected) log.appendChild(userNode);
           conversationId = result.conversation_id;
           save(CONVERSATION_KEY, conversationId);
           userNode.classList.remove("failed");
@@ -792,7 +865,13 @@
       if (!greeted) {
         greeted = true;
         ensureSession().catch(function () {}); // ready before the first message is typed; a problem shows when it is sent
-        Promise.all([restore(), configured]).then(function (results) {
+        var held = !!window.Shopify && !!load(CONVERSATION_KEY);
+        if (held) setBusy(true); // nothing is sent before the shopper is checked
+        var earlier = recognise().then(restore).then(function (shown) {
+          if (held) setBusy(false);
+          return shown;
+        });
+        Promise.all([earlier, configured]).then(function (results) {
           if (!results[0] && !log.children.length) opening = bubble("bot", greeting, false);
           input.focus();
         });

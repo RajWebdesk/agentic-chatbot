@@ -14,7 +14,7 @@ development store), BigCommerce and Magento (tested against fakes only).
 
 ## 2. Where things stand
 
-- Plan Phases 1 to 9 are built. Alembic head is **0021** (file uploads; check `alembic current` before assuming it is applied).
+- Plan Phases 1 to 9 are built. Alembic head is **0022** (signed-in Shopify customers, D-106; 0021 file uploads; check `alembic current` before assuming it is applied).
   The site is live: backend on Render, dashboard and widget at `https://askbott.netlify.app`, database on Neon.
 - **Now:** going live on free services (D-096, D-097): Neon (database, sign-in, file storage; US East Ohio), Render, Netlify,
   cron-job.org, free Gemini key. The code and hosting files are built and tested locally; the owner is creating the accounts.
@@ -36,6 +36,7 @@ development store), BigCommerce and Magento (tested against fakes only).
 | 2026-12-24 | Security testing (D-094). One **critical** fix: the development login header was accepted through a public tunnel |
 | 2026-12-24 | Open items fixed (D-095): burst limit, shared website addresses, per-account limits, slow stores, card numbers |
 | 2026-12-30 | Faster replies (D-102); file uploads in the chat (D-103, migration 0021) and the assistant reading them (D-104). Both off by default; `GO_LIVE.md` section 12 |
+| 2026-12-30 | Visitor code in the dashboard (D-105) and signed-in Shopify customers (D-106, migration 0022, off by default; `GO_LIVE.md` section 13). **Not yet tried with a real Shopify store** |
 | 2026-12-30 | Second audit (D-101). The full report and open items are in `private-reports/AUDIT_REPORT.md` (on the owner's computer, not in Git) |
 
 Behaviour to remember after D-094:

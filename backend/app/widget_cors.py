@@ -4,7 +4,7 @@ The widget runs on a customer's website, which is a different origin from this A
 (CORS). The public chat paths answer "yes" to any website. That is safe because CORS is not what protects them:
 
   * `POST /api/session` checks the project's own allowed-websites list itself (`app/sessions.py`, D-073);
-  * `/api/chat`, `/api/attachments` and `/api/conversations/...` need the signed session token, sent in a header the page must hold;
+  * `/api/chat`, `/api/identity`, `/api/attachments` and `/api/conversations/...` need the signed session token, sent in a header the page must hold;
   * no cookies are used and credentials are never allowed, so a hostile page cannot ride on a visitor's login.
 
 Every other path (the dashboard, health, knowledge ...) is untouched: only the configured frontend origin may call it.
@@ -13,7 +13,7 @@ A pure ASGI middleware, placed outermost, so a preflight never reaches the rest 
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-PUBLIC_PATHS = ("/api/session", "/api/chat", "/api/widget-config", "/api/attachments")
+PUBLIC_PATHS = ("/api/session", "/api/chat", "/api/widget-config", "/api/attachments", "/api/identity")
 PUBLIC_PREFIXES = ("/api/conversations/", "/api/actions/")
 ALLOWED_METHODS = "GET, POST, OPTIONS"
 ALLOWED_HEADERS = "Content-Type, X-Widget-Id, X-Session-Token"
