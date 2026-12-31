@@ -46,6 +46,13 @@ FILE_RULES = (
 )
 
 
+# Added when the file is a photo and this store's product pictures can be searched (app/pictures/).
+PHOTO_SEARCH_RULE = (
+    " If it is a photo of a product and they may want that one or one like it, call search_by_picture with "
+    "use_customer_photo true before answering."
+)
+
+
 @dataclass(frozen=True)
 class FileReading:
     text: str

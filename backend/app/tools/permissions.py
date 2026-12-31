@@ -20,6 +20,9 @@ ORDER_TOOL_NAMES = frozenset({"lookup_order", "check_return_eligibility", "reque
 # Cart tools are offered only when the project's store platform can hold carts (Phase 9, task 9.8).
 CART_TOOL_NAMES = frozenset({"get_cart", "change_cart"})
 
+# Offered only when picture search is on and this project's Shopify pictures have been read (D-109).
+PICTURE_TOOL_NAMES = frozenset({"search_by_picture"})
+
 _ALLOWED_TOOLS: dict[uuid.UUID, frozenset[str]] = {
     DEFAULT_PROJECT_ID: ALL_TOOL_NAMES,
 }

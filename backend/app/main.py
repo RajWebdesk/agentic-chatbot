@@ -17,6 +17,7 @@ from app.errors import CatchAllErrorsMiddleware, register_error_handlers
 from app.logging_setup import RequestContextMiddleware
 from app.logging_setup import configure as configure_logging
 from app.models import ConnectionTest
+from app.pictures.scan import start_automatic_scan
 from app.release import ReleasingRoute
 from app.routers import actions, attachments, chat, insights, knowledge, me, projects, requests, session, store
 from app.security.headers import SecurityHeadersMiddleware
@@ -40,11 +41,17 @@ enforce_safe_settings(settings)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """The checks that need the database run once at start-up (a no-op in development)."""
+    """The checks that need the database run once at start-up (a no-op in development). Then the automatic reading of
+    product pictures starts, when it is switched on."""
     if not is_development(settings):
         with engine.connect() as connection:
             enforce_safe_settings(settings, connection)
-    yield
+    stop_scan = start_automatic_scan() if settings.picture_search_enabled else None
+    try:
+        yield
+    finally:
+        if stop_scan is not None:
+            stop_scan()
 
 
 # The interactive API pages and the schema are a development aid; they are not served to the internet.

@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from app.pictures.colours import COLOURS
 from app.validators import reject_nul
 
 SafeText = Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(reject_nul)]
@@ -77,6 +78,33 @@ class SearchProductsArgs(ToolArgs):
     def _price_range_makes_sense(self) -> "SearchProductsArgs":
         if self.min_price is not None and self.max_price is not None and self.min_price > self.max_price:
             raise ValueError("min_price cannot be higher than max_price")
+        return self
+
+
+class SearchByPictureArgs(ToolArgs):
+    looks: Annotated[SafeText, Field(max_length=200)] | None = Field(
+        default=None,
+        description=(
+            "What the product should look like, in plain English: its pattern, style or what is drawn on it, such as "
+            "'mountains and trees' or 'cartoon characters'. Translate if the customer used another language. Leave empty when "
+            "only a colour is asked for."
+        ),
+    )
+    colour: Literal[COLOURS] | None = Field(
+        default=None, description="The colour the customer asks for, as the nearest of these (navy is blue, maroon is red)."
+    )
+    use_customer_photo: bool = Field(
+        default=False, description="True when the customer sent a photo with this message and wants that product or one like it."
+    )
+    min_price: float | None = Field(default=None, ge=0, le=10_000_000, description="Optional lowest price (main currency unit).")
+    max_price: float | None = Field(default=None, ge=0, le=10_000_000, description="Optional highest price (main currency unit).")
+    in_stock_only: bool = Field(default=False, description="True to hide products that are completely sold out.")
+    limit: int = Field(default=5, ge=1, le=8, description="How many products to return (1 to 8).")
+
+    @model_validator(mode="after")
+    def _something_to_look_for(self) -> "SearchByPictureArgs":
+        if not (self.looks or self.colour or self.use_customer_photo):
+            raise ValueError("Give looks, colour or use_customer_photo")
         return self
 
 

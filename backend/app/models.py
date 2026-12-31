@@ -27,7 +27,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -755,3 +755,22 @@ class UsageRecord(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class ProductPicture(Base):
+    """What the AI saw in one product picture of a connected store (app/pictures/). The store's own data, no customer data."""
+
+    __tablename__ = "product_pictures"
+    __table_args__ = (UniqueConstraint("project_id", "product_id", "image_url", name="uq_product_pictures"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    product_id: Mapped[str] = mapped_column(String(100))
+    image_url: Mapped[str] = mapped_column(String(1000))
+    design: Mapped[str | None] = mapped_column(String(200))  # which design the picture shows, if the product has several
+    description: Mapped[str] = mapped_column(String(2000))  # empty when the picture could not be read
+    main_colours: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    accent_colours: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS), nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(100))
+    scanned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

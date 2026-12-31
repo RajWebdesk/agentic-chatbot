@@ -27,3 +27,5 @@ class Tool:
     # The tool changes something outside this request. When it times out or the store stops answering, nobody knows
     # whether the change happened, and the AI is told exactly that.
     changes_state: bool = False
+    # A tool that asks the AI itself needs longer than the usual limit.
+    timeout_seconds: float | None = None

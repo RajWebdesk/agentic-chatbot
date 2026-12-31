@@ -192,6 +192,12 @@ def build_system_prompt(
     return prompt
 
 
+# Added to the instructions only when this store's product pictures can be searched (app/pictures/), so it costs nothing otherwise.
+PICTURE_RULE = (
+    "\n\nPRODUCT LOOKS\nWhen the customer describes how a product looks (a colour, design, pattern or picture on it), call "
+    "search_by_picture first, not search_products: product names and descriptions often do not say it."
+)
+
 _LEAK_CHARS = 60  # this many characters of our instructions in a row is a quotation, not a coincidence
 LEAK_ANSWER = "I'm the store's assistant. How can I help you today?"
 

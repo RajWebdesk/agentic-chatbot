@@ -115,6 +115,7 @@ Scope V2 asks us to document which tools use direct application tool calling and
 | `get_product_details` | direct tool calling | inside our backend, through the executor's five gates |
 | `compare_products` | direct tool calling | inside our backend, through the executor's five gates |
 | `check_inventory` | direct tool calling | inside our backend, through the executor's five gates |
+| `search_by_picture` | direct tool calling | inside our backend, through the executor's five gates; offered only when picture search is on and the Shopify store's pictures have been read (D-109); asks the AI itself to match looks or a customer's photo |
 | `search_knowledge` | direct tool calling | inside our backend, through the executor's five gates |
 | `request_human_help` | direct tool calling | inside our backend, through the executor's five gates; records a support request for the dashboard; no store needed, capped per visitor |
 | `check_return_eligibility` | direct tool calling | inside our backend, through the executor's five gates; offered with `lookup_order`; read-only, only for an order proved in this chat |

@@ -35,6 +35,8 @@ class ChatMessage:
     tool_call_id: str | None = None
     # A picture sent with a "user" message, as a data URL (app/agent/file_reading.py).
     image: str | None = None
+    # Further pictures in the same message, after `image` (comparing a customer's photo with products).
+    more_images: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.role == "tool" and not self.tool_call_id:
@@ -43,8 +45,10 @@ class ChatMessage:
             raise ValueError("Only a tool message may have a tool_call_id.")
         if self.tool_calls and self.role != "assistant":
             raise ValueError("Only an assistant message may carry tool calls.")
-        if self.image and self.role != "user":
+        if (self.image or self.more_images) and self.role != "user":
             raise ValueError("Only a user message may carry a picture.")
+        if self.more_images and not self.image:
+            raise ValueError("more_images only follows a first picture.")
 
 
 @dataclass(frozen=True)

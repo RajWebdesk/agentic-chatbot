@@ -56,8 +56,8 @@ def _to_openai_message(message: ChatMessage, unsigned: dict[str, Any] | None = N
             "tool_calls": [_to_openai_tool_call(call, unsigned) for call in message.tool_calls],
         }
     if message.image:
-        picture = {"type": "image_url", "image_url": {"url": message.image}}
-        return {"role": message.role, "content": [{"type": "text", "text": message.content}, picture]}
+        pictures = [{"type": "image_url", "image_url": {"url": url}} for url in (message.image, *message.more_images)]
+        return {"role": message.role, "content": [{"type": "text", "text": message.content}, *pictures]}
     return {"role": message.role, "content": message.content}
 
 

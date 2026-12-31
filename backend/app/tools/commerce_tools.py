@@ -14,6 +14,7 @@ from app.actions import ActionError
 from app.returns import check_return_eligibility
 from app.browser_cart import MAX_OPS_PER_REPLY, CartOp, numeric_variant_id
 from app.commerce.models import Cart, CartChange, SearchCriteria, format_money
+from app.pictures import search as picture_search
 from app.tools.context import ToolContext
 from app.tools.errors import ToolNotFoundError
 from app.tools.normalize import normalize_size
@@ -26,6 +27,7 @@ from app.tools.schemas import (
     GetProductDetailsArgs,
     LookupOrderArgs,
     RequestReturnArgs,
+    SearchByPictureArgs,
     SearchProductsArgs,
 )
 
@@ -86,6 +88,8 @@ def search_products(args: SearchProductsArgs, context: ToolContext) -> dict[str,
             "No products matched. Do not invent any. You may suggest fewer keywords or "
             "different filters."
         )
+        if "search_by_picture" in getattr(context, "allowed_tools", ()):
+            notes.append("If the customer described how the product looks, or a kind of product, try search_by_picture before saying there is none.")
     else:
         if not result.exact_match:
             notes.append(
@@ -104,6 +108,10 @@ def search_products(args: SearchProductsArgs, context: ToolContext) -> dict[str,
     if notes:
         data["note"] = " ".join(notes)
     return data
+
+
+def search_by_picture(args: SearchByPictureArgs, context: ToolContext) -> dict[str, Any]:
+    return picture_search.search(context, args)
 
 
 def get_product_details(args: GetProductDetailsArgs, context: ToolContext) -> dict[str, Any]:

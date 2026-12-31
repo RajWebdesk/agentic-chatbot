@@ -17,6 +17,7 @@ from app.tools.schemas import (
     LookupOrderArgs,
     RequestHumanHelpArgs,
     RequestReturnArgs,
+    SearchByPictureArgs,
     SearchKnowledgeArgs,
     SearchProductsArgs,
 )
@@ -38,6 +39,20 @@ def build_default_registry() -> ToolRegistry:
             ),
             args_model=SearchProductsArgs,
             handler=commerce_tools.search_products,
+        )
+    )
+    registry.register(
+        Tool(
+            name="search_by_picture",
+            description=(
+                "Find products by how they LOOK, from their pictures. Use it first, instead of search_products, whenever the "
+                "customer describes a look (a colour, a design, pattern or style, or what is drawn on it) or sent a photo "
+                "of the product they want: titles and descriptions often do not say these things. Each result says how it "
+                "matches. Never mention products that are not in the results."
+            ),
+            args_model=SearchByPictureArgs,
+            handler=commerce_tools.search_by_picture,
+            timeout_seconds=45.0,
         )
     )
     registry.register(

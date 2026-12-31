@@ -24,6 +24,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from app.ai.types import AIServiceError
 from app.commerce.adapter import (
     CartRefusedError,
     CommerceError,
@@ -175,7 +176,7 @@ def execute_tool(
         return finish(ToolResult.failure(ErrorCode.INVALID_ARGUMENTS, _describe_validation_error(error)))
 
     # Gate 4: run, with a time limit and only when this project has a free worker.
-    limit_seconds = timeout_seconds or settings.tool_timeout_seconds
+    limit_seconds = timeout_seconds or tool.timeout_seconds or settings.tool_timeout_seconds
     project_id = context.project_id
     if not _take_slot(project_id, min(limit_seconds, _MAX_SLOT_WAIT_SECONDS)):
         return finish(ToolResult.failure(ErrorCode.UNAVAILABLE, "The store is busy right now."))
@@ -192,6 +193,9 @@ def execute_tool(
         return finish(ToolResult.failure(ErrorCode.RATE_LIMITED, str(error)))
     except ToolNotFoundError as error:
         return finish(ToolResult.failure(ErrorCode.NOT_FOUND, str(error)))
+    except AIServiceError as error:
+        logger.warning("tool %s could not use the AI (%s)", tool.name, type(error).__name__)
+        return finish(ToolResult.failure(ErrorCode.UNAVAILABLE, "That search is not available right now."))
     except CartRefusedError as error:
         return finish(ToolResult.failure(ErrorCode.REFUSED, str(error)))
     except UnsupportedCapabilityError as error:

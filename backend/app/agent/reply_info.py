@@ -28,7 +28,7 @@ from enum import StrEnum
 from typing import Any
 
 MAX_CARDS = 6
-_PRODUCT_TOOLS = ("search_products", "get_product_details", "compare_products")
+_PRODUCT_TOOLS = ("search_products", "search_by_picture", "get_product_details", "compare_products")
 _FAILURE_CODES = {"unavailable", "timeout", "unsupported", "store_not_connected", "internal", "rate_limited"}
 # A closing offer ("How can I help?", "Anything else?") ends with a question mark but asks for nothing missing,
 # so it is a plain answer, not a clarification. Includes the common Hinglish forms.

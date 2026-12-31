@@ -11,11 +11,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.agent.file_reading import FILE_RULES, FileReading
+from app.agent.file_reading import FILE_RULES, PHOTO_SEARCH_RULE, FileReading
 from app.agent.history import fit_history
 from app.agent.loop import FALLBACK_TEXT, GROUNDING_FALLBACK_TEXT, run_agent
 from app.agent.reply_info import ReplyInfo, ToolRecord, build_reply_info
-from app.agent.prompts import LEAK_ANSWER, build_system_prompt, leaks_instructions
+from app.agent.prompts import LEAK_ANSWER, PICTURE_RULE, build_system_prompt, leaks_instructions
 from app.ai.base import AIService
 from app.ai.factory import get_ai_service
 from app.ai.types import ChatMessage
@@ -33,7 +33,8 @@ from app.release import ReleasingRoute
 from app.sessions import ResolvedSession
 from app.stores.connections import project_allows_order_lookup
 from app.commerce.factory import project_store_has_carts, project_store_is_shopify
-from app.tools.permissions import ALL_TOOL_NAMES, CART_TOOL_NAMES, ORDER_TOOL_NAMES
+from app.tools.permissions import ALL_TOOL_NAMES, CART_TOOL_NAMES, ORDER_TOOL_NAMES, PICTURE_TOOL_NAMES
+from app.pictures.search import has_pictures
 from app.actions import ActionService
 from app.support import SupportService
 from app.schemas import ActionOut, ChatRequest, ChatResponse, ConversationMessages, MessageOut, ProductCardOut, ReplyOut
@@ -122,6 +123,7 @@ class SentFile:
 
     reading: FileReading
     on_save: Callable[[Session, Message, uuid.UUID], None]  # records the file, in the same transaction as the messages
+    photo: str | None = None  # the picture itself, when it is one (a data URL), for searching products that look like it
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -188,7 +190,9 @@ def take_turn(
         history = [ChatMessage(role=m.role, content=_drop_chat_cart_links(m.content)) for m in history]
     orders_allowed = visitor.enable_order_tools and project_allows_order_lookup(db, project_id)  # a merchant opts in by adding the order-reading token
     titles = document_titles(db, project_id=project_id) if settings.knowledge_use_uploaded_documents else []
+    pictures_read = settings.picture_search_enabled and has_pictures(db, project_id)
     db.rollback()  # ends the read-only transaction so no connection is held during the AI call
+    pictures_allowed = pictures_read and project_store_is_shopify(project_id)
 
     # The tool context and the prompt are built here, by the backend, from the resolved project and ITS settings. The
     # AI can neither see nor change them, so its tools can only reach this project's data. Every active project may
@@ -197,7 +201,11 @@ def take_turn(
         project_id,
         allowed_tools=ALL_TOOL_NAMES
         | (ORDER_TOOL_NAMES if orders_allowed else frozenset())
-        | (CART_TOOL_NAMES if carts_allowed else frozenset()),
+        | (CART_TOOL_NAMES if carts_allowed else frozenset())
+        | (PICTURE_TOOL_NAMES if pictures_allowed else frozenset()),
+        ai_resolver=lambda: ai,
+        customer_photo=sent_file.photo if sent_file and pictures_allowed else None,
+        customer_photo_text=sent_file.reading.text if sent_file and pictures_allowed else "",
         session_id=visitor.session_id,
         browser_cart=browser_cart,
         support_email=visitor.support_email,
@@ -222,7 +230,9 @@ def take_turn(
             greeting=visitor.greeting,
             document_titles=titles,
         )
-        + (FILE_RULES if sent_file else ""),
+        + (PICTURE_RULE if pictures_allowed else "")
+        + (FILE_RULES if sent_file else "")
+        + (PHOTO_SEARCH_RULE if tool_context.customer_photo else ""),
         file_facts=sent_file.reading.text if sent_file else "",
         store_facts="\n".join(filter(None, (visitor.website, visitor.greeting, visitor.project_instructions))),
     )
@@ -302,14 +312,17 @@ def take_turn(
             )
         )
     # What this reply used (AI requests, tokens, tools, time, response-check outcome), saved with the reply (plan 3.15).
+    search_usage = [u for u in tool_context.ai_usage if u is not None]  # AI calls a tool made itself (picture search)
     db.add(
         build_usage_record(
             project_id=project_id,
             conversation_id=conversation_id,
             message_id=assistant_row.id,
-            model_calls=agent.model_calls + (sent_file.reading.model_calls if sent_file else 0),
-            input_tokens=(agent.usage.input_tokens if agent.usage else 0) + (sent_file.reading.input_tokens if sent_file else 0),
-            output_tokens=(agent.usage.output_tokens if agent.usage else 0) + (sent_file.reading.output_tokens if sent_file else 0),
+            model_calls=agent.model_calls + len(tool_context.ai_usage) + (sent_file.reading.model_calls if sent_file else 0),
+            input_tokens=(agent.usage.input_tokens if agent.usage else 0) + sum(u.input_tokens for u in search_usage)
+            + (sent_file.reading.input_tokens if sent_file else 0),
+            output_tokens=(agent.usage.output_tokens if agent.usage else 0) + sum(u.output_tokens for u in search_usage)
+            + (sent_file.reading.output_tokens if sent_file else 0),
             tool_calls=len(agent.executions),
             latency_ms=latency_ms,
             guard=agent.guard,

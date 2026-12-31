@@ -241,6 +241,16 @@ class Settings(BaseSettings):
     limit_attachments_per_project_day: int = Field(default=100, ge=0)
     limit_attachment_bytes_per_project: int = Field(default=200_000_000, ge=0)  # everything kept at once; storage is not free
 
+    # Searching products by how they look (app/pictures/). OFF until migration 0024 is applied to the database. When on, the
+    # backend reads each connected Shopify store's product pictures with the AI: at start-up and then every few minutes while it
+    # is awake, only the new or changed ones. The store's pictures and names go to the AI provider.
+    picture_search_enabled: bool = False
+    picture_scan_interval_minutes: int = Field(default=60, ge=5, le=10_080)
+    # Most pictures read in 24 hours, for all stores together: the AI quota is shared with the chat.
+    picture_scan_daily_limit: int = Field(default=100, ge=1)
+    picture_scan_pause_seconds: float = Field(default=6.0, ge=0, le=300)  # between two pictures (free keys allow few a minute)
+    picture_max_bytes: int = Field(default=3_000_000, ge=1)
+
     # Agent loop limits (Phase 3). They cap cost and stop a confused AI from looping.
     # A question that is plainly about a store rule is searched in the documents before the AI is asked: one AI call
     # instead of two (app/agent/presearch.py).

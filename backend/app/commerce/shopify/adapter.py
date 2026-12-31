@@ -18,6 +18,7 @@ from app.commerce.models import (
     InventoryInfo,
     Order,
     Product,
+    ProductSummary,
     SearchCriteria,
     SearchResult,
     collect_options,
@@ -27,8 +28,11 @@ from app.commerce.shopify.client import ShopifyStorefrontClient
 from app.commerce.shopify.mapping import (
     MAX_VARIANTS,
     PRODUCT_GID,
+    PictureListing,
+    StorePicture,
     build_search_text,
     passes_filters,
+    product_pictures,
     search_words,
     to_product,
     to_summary,
@@ -70,6 +74,45 @@ _PRODUCT_FIELDS = """
         pageInfo { hasNextPage }
       }
 """
+
+
+# Every product's pictures (each design's, the main one and the others in its gallery), small versions (app/pictures/).
+_PICTURES = """
+query ProductPictures($first: Int!, $after: String) {
+  products(first: $first, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      id title
+      featuredImage { url(transform: {maxWidth: 600, maxHeight: 600}) }
+      images(first: 10) { nodes { url(transform: {maxWidth: 600, maxHeight: 600}) } }
+      variants(first: 100) {
+        nodes {
+          selectedOptions { name value }
+          image { url(transform: {maxWidth: 600, maxHeight: 600}) }
+        }
+      }
+    }
+  }
+}
+"""
+
+_PRODUCTS_BY_IDS = """
+query ProductsByIds($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on Product {
+      id handle title description productType availableForSale
+      featuredImage { url }
+      priceRange {
+        minVariantPrice { amount currencyCode }
+        maxVariantPrice { amount currencyCode }
+      }
+    }
+  }
+}
+"""
+
+PICTURE_PAGE_SIZE = 10
+MAX_PICTURED_PRODUCTS = 2000
 
 
 def _product_query(with_inventory: bool) -> str:
@@ -153,6 +196,39 @@ class ShopifyCommerceAdapter:
             available_options=collect_options(product.variants),
             variants_truncated=product.variants_truncated,
         )
+
+    # --- pictures (app/pictures/): not part of the common contract, only Shopify for now ---
+
+    @reads_store
+    def list_pictures(self) -> PictureListing:
+        """The pictures of every product customers can see. `complete` is False when the store has more than we read."""
+        pictures: list[StorePicture] = []
+        listed: set[str] = set()
+        after: str | None = None
+        while True:
+            data = self._client.query(_PICTURES, {"first": PICTURE_PAGE_SIZE, "after": after})
+            products = data.get("products") or {}
+            for node in products.get("nodes") or []:
+                found = product_pictures(node)
+                if found is not None:
+                    listed.add(node["id"])
+                    pictures.extend(found)
+            page = products.get("pageInfo") or {}
+            if not page.get("hasNextPage"):
+                return PictureListing(pictures, frozenset(listed), complete=True)
+            after = page.get("endCursor")
+            if not after or len(listed) >= MAX_PICTURED_PRODUCTS:
+                return PictureListing(pictures, frozenset(listed), complete=False)
+
+    @reads_store
+    def products_by_ids(self, product_ids: list[str]) -> list[ProductSummary]:
+        """Price and stock of these products now, in the order asked; ones customers cannot see are left out."""
+        wanted = [p for p in product_ids if PRODUCT_GID.fullmatch(p)]
+        if not wanted:
+            return []
+        nodes = self._client.query(_PRODUCTS_BY_IDS, {"ids": wanted}).get("nodes") or []
+        summaries = (to_summary(n, self._client.shop_domain) for n in nodes)
+        return [s for s in summaries if s is not None]
 
     # --- carts (Phase 9, task 9.8): the Storefront API cart; the customer pays on Shopify's own checkout page ---
 

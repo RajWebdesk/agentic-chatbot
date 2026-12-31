@@ -16,6 +16,10 @@ from app.commerce.factory import get_commerce_adapter
 from app.knowledge.adapter import KnowledgeBase
 from app.knowledge.factory import get_knowledge_base
 from app.actions import ActionService
+from app.ai.base import AIService
+from app.ai.factory import get_ai_service
+from app.ai.types import TokenUsage
+from app.pictures.fetch import fetch_picture
 from app.support import SupportService
 from app.order_verification import AttemptLog, VerifiedOrders
 from app.tools.permissions import get_allowed_tools
@@ -50,6 +54,14 @@ class ToolContext:
     cart_ops: list[CartOp] = field(default_factory=list, repr=False)
     # The project's saved support address, given to the customer along with a request for a person (D-098).
     support_email: str | None = None
+    # Searching by how products look (app/pictures/search.py): the AI that matches pictures, the photo this customer sent
+    # with this message (a data URL, with what was read from it), and what those AI calls used, counted with the reply.
+    ai_resolver: Callable[[], AIService] = field(default=get_ai_service, repr=False)
+    customer_photo: str | None = field(default=None, repr=False)
+    customer_photo_text: str = field(default="", repr=False)
+    ai_usage: list[TokenUsage | None] = field(default_factory=list, repr=False)
+    picture_fetcher: Callable[[str], str] = field(default=fetch_picture, repr=False)
+    session_factory: Callable | None = field(default=None, repr=False)  # None means the usual database sessions
 
     @classmethod
     def for_project(
@@ -62,6 +74,9 @@ class ToolContext:
         session_id: uuid.UUID | None = None,
         browser_cart: BrowserCart | None = None,
         support_email: str | None = None,
+        ai_resolver: Callable[[], AIService] = get_ai_service,
+        customer_photo: str | None = None,
+        customer_photo_text: str = "",
     ) -> "ToolContext":
         """The context for a project the backend has resolved.
 
@@ -76,6 +91,9 @@ class ToolContext:
             session_id=session_id,
             browser_cart=browser_cart,
             support_email=support_email,
+            ai_resolver=ai_resolver,
+            customer_photo=customer_photo,
+            customer_photo_text=customer_photo_text,
         )
 
     def commerce(self) -> CommerceAdapter:

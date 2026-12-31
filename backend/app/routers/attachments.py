@@ -6,6 +6,7 @@
 Both answer 404 while ATTACHMENTS_ENABLED is off.
 """
 
+import base64
 import logging
 import uuid
 from urllib.parse import quote
@@ -148,7 +149,10 @@ def _answer_about(
             session, upload, project_id=visitor.project_id, session_id=visitor.session_id, message=message, support_email=visitor.support_email
         )
 
-    out = take_turn(db, visitor, ai, upload.message, conversation_id, sent_file=SentFile(reading, record))
+    photo = None
+    if upload.kind not in ("pdf", "docx"):
+        photo = f"data:{upload.content_type};base64,{base64.b64encode(data).decode('ascii')}"
+    out = take_turn(db, visitor, ai, upload.message, conversation_id, sent_file=SentFile(reading, record, photo))
     db.commit()
     return out
 

@@ -9,7 +9,7 @@ from app.models import DEFAULT_PROJECT_ID
 from app.tools.base import Tool
 from app.tools.default_registry import build_default_registry, default_registry
 from app.tools.normalize import normalize_size
-from app.tools.permissions import ALL_TOOL_NAMES, CART_TOOL_NAMES, ORDER_TOOL_NAMES, get_allowed_tools
+from app.tools.permissions import ALL_TOOL_NAMES, CART_TOOL_NAMES, ORDER_TOOL_NAMES, PICTURE_TOOL_NAMES, get_allowed_tools
 from app.tools.registry import ToolRegistry
 from app.tools.schemas import SearchKnowledgeArgs
 
@@ -28,8 +28,9 @@ def test_default_registry_has_the_expected_tools():
         "request_return",  # Phase 9: only PROPOSES; the customer's button confirms
         "get_cart",  # Phase 9: offered only when the store platform can hold carts
         "change_cart",
+        "search_by_picture",  # D-109: offered only when a Shopify store's pictures have been read
     }
-    assert default_registry.names == ALL_TOOL_NAMES | ORDER_TOOL_NAMES | CART_TOOL_NAMES
+    assert default_registry.names == ALL_TOOL_NAMES | ORDER_TOOL_NAMES | CART_TOOL_NAMES | PICTURE_TOOL_NAMES
 
 
 def test_registering_the_same_name_twice_is_an_error():

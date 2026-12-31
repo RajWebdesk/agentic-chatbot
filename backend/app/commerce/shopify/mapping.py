@@ -8,6 +8,7 @@ on as data, never treated as instructions.
 
 import logging
 import re
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 from urllib.parse import quote
@@ -190,6 +191,69 @@ def to_product(node: Any, domain: str, *, expose_quantities: bool) -> Product | 
         variants_truncated=truncated,
         price_range_minor=(price_range[0], price_range[1]) if price_range else None,
     )
+
+
+# --- pictures (app/pictures/) ---
+
+MAX_PICTURES_PER_PRODUCT = 10
+
+
+@dataclass(frozen=True)
+class StorePicture:
+    product_id: str
+    title: str
+    image_url: str
+    design: str | None  # which design it shows ("Ice", "Red"), when the product has more than one picture
+
+
+@dataclass(frozen=True)
+class PictureListing:
+    pictures: list[StorePicture]
+    product_ids: frozenset[str]  # every product read, with or without a picture
+    complete: bool
+
+
+def product_pictures(node: Any) -> list[StorePicture] | None:
+    """One product's distinct pictures: each design's own, the main one, then the rest of its gallery. None if the node
+    cannot be understood."""
+    if not isinstance(node, dict) or not isinstance(node.get("id"), str) or not PRODUCT_GID.fullmatch(node["id"]):
+        return None
+    title = clean_text(node.get("title"))
+    if not title:
+        return None
+    by_url: dict[str, list[dict[str, str]]] = {}
+    every: list[dict[str, str]] = []
+    for variant in (node.get("variants") or {}).get("nodes") or []:
+        if not isinstance(variant, dict):
+            continue
+        options = {
+            clean_text(o.get("name"), 40): clean_text(o.get("value"), 60)
+            for o in variant.get("selectedOptions") or [] if isinstance(o, dict)
+        }
+        options = {k: v for k, v in options.items() if k and v and v.lower() != "default title"}
+        every.append(options)
+        url = _image_url(variant.get("image"))
+        if url:
+            by_url.setdefault(url, []).append(options)
+    gallery = [node.get("featuredImage"), *((node.get("images") or {}).get("nodes") or [])]
+    for image in gallery:
+        url = _image_url(image)
+        if url:
+            by_url.setdefault(url, [])
+    # A product showing one picture for everything has no design to name.
+    varying = {name for name in {k for o in every for k in o} if len({o.get(name) for o in every}) > 1}
+    found: list[StorePicture] = []
+    for url, shown in by_url.items():
+        design = None
+        if len(by_url) > 1 and shown:
+            values = []
+            for name in shown[0]:
+                if name in varying and len({o.get(name) for o in shown}) == 1:
+                    values.append(shown[0][name])
+            design = " / ".join(values)[:200] or None
+        if len(url) <= 1000:
+            found.append(StorePicture(node["id"], title, url, design))
+    return found[:MAX_PICTURES_PER_PRODUCT]
 
 
 # --- building Shopify's search text from our search request ---
