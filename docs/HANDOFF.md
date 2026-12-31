@@ -1,7 +1,7 @@
 # Handoff - Central AI Commerce Assistant Platform ("askbott")
 
 Snapshot taken **2026-12-31**. Rewritten from scratch; the previous handoff is in Git. History is in `CHANGELOG.md` and
-`docs/DECISIONS.md` (up to **D-107**). Nothing in this file is a secret. **This repository is public:** open security weaknesses are
+`docs/DECISIONS.md` (up to **D-108**). Nothing in this file is a secret. **This repository is public:** open security weaknesses are
 kept in `private-reports/AUDIT_REPORT.md` (on the owner's computer only, ignored by Git). Read its section 8 before any work
 on security or before real customers.
 
@@ -19,7 +19,7 @@ storage on Neon. **Assessment: fine for demos and test stores, not recommended y
 
 | Thing | State |
 |---|---|
-| Git | `main` equals `origin/main` at `1d4f6d8`. Uncommitted: this handoff and the Magento permission text (`StoreSection.tsx`, `magento/client.py`) |
+| Git | `main` equals `origin/main` at `3841619`. Uncommitted: only documents recording D-108 |
 | Database version in code | **0023** |
 | Live database | The owner reported `0022` on 2026-12-30. **Whether 0023 was applied is not confirmed** (it only drops two unused tables) |
 | Local development database | Last seen at `0020`; run `alembic current` before using it |
@@ -48,16 +48,10 @@ Checked again on 2026-12-31: backend `/health`, dashboard and `widget.js` answer
 
 ## 4. Open threads
 
-### 4.1 Website pages (latest request, waiting for a yes or no)
+### 4.1 Website pages: out of scope (D-108)
 
-The owner wants the chatbot to answer from blog, About Us, Contact Us and policy pages and to give their links. Proposed:
-
-- **No code, today:** upload a `.txt` to Knowledge base listing each page and its address. From the code, links found in
-  documents may appear in answers (`app/agent/grounding.py`). Not tried on the live chat.
-- **Build a "Sync website pages" button** (recommended, not approved) that reads through the store's API into the knowledge
-  base: Shopify Storefront pages, blog articles and policies (needs `unauthenticated_read_content` on the Headless channel
-  token); BigCommerce pages and blog posts (Content read-only; scope for the list calls inferred from the docs). No web
-  crawling. Theme-built pages may have little or no text. A migration is likely: show the SQL first. Magento later.
+The owner decided on 2026-12-31 that the chatbot will not read website pages (blogs, About Us, Contact Us, policies). Do not
+build or propose it. A trial version was removed before it was committed; no migration 0024 exists in the code.
 
 ### 4.2 Magento test (blocked: no test store)
 
@@ -69,7 +63,7 @@ The owner wants the chatbot to answer from blog, About Us, Contact Us and policy
 - To connect: a public `https` host name; on Magento 2.4.4+ allow integration tokens as bearer tokens
   (`oauth/consumer/enable_integration_as_bearer`); an integration with Catalog > Inventory > Products, Sales > Orders > View,
   Sales > Shipments, **Stores > Settings > All Stores** and **Stores > Settings > Configuration > Inventory Section**.
-- **Fixed, uncommitted:** the dashboard help text (`StoreSection.tsx`) and the comment in `commerce/magento/client.py` now name
+- **Fixed (in `3841619`):** the dashboard help text (`StoreSection.tsx`) and the comment in `commerce/magento/client.py` now name
   those last two permissions (checked against Magento 2.4-develop source). Magento has no read-only version of the Products
   permission.
 - **Unverified risk:** Magento's product list and child-product calls may leave out stock details, and the adapter skips

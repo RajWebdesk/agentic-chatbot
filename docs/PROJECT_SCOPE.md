@@ -295,6 +295,9 @@ The MVP must demonstrate that at least two projects can use the central platform
 
 - Training or fine-tuning a foundation model.
 
+- Reading or syncing the store's website pages (blogs, About Us, Contact Us, policy pages). Removed from scope by the owner
+  on 2026-12-31 (D-108). Documents a business uploads to the knowledge base work as before.
+
 ## 11. Reliability, Testing, and Quality Requirements
 
 - Functional tests for each feature and API.
