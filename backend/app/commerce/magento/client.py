@@ -5,8 +5,9 @@ fixed error messages), plus the network rules in `network.py`: the request goes 
 store's name only in the Host header and the TLS certificate check.
 
 One integration access token (Bearer) is used for catalogue, orders and shipments. The merchant should grant a role with only:
-Catalog > Inventory > Products (read), Sales > Operations > Orders > Actions > View, Sales > Shipments (view), and Stores > Settings
-> Configuration (read, for the store's currency and address).
+Catalog > Inventory > Products (Magento has no read-only version of this one), Sales > Operations > Orders > Actions > View,
+Sales > Shipments, Stores > Settings > All Stores (for the store's currency and address), and Stores > Settings > Configuration
+> Inventory Section (for stock levels).
 """
 
 import json

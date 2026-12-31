@@ -28,7 +28,7 @@ const PLATFORMS: Record<Platform, { name: string; address: string; placeholder: 
     address: "Store host name, reachable over https from the internet",
     placeholder: "shop.example.com",
     token: "Integration access token",
-    help: "Host name only (no https://, path, port or IP address). Give the integration only: view Products, Orders and Shipments, and read Store configuration. Carts are not available on Magento.",
+    help: "Host name only (no https://, path, port or IP address). Give the integration only these: Catalog > Inventory > Products; Sales > Orders > View; Sales > Shipments; Stores > Settings > All Stores; Stores > Settings > Configuration > Inventory Section. Carts are not available on Magento.",
   },
 };
 
