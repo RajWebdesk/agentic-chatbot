@@ -547,11 +547,12 @@ def test_a_large_store_is_narrowed_down_before_the_ai_looks(db, catalogue, monke
 def test_a_photo_is_compared_with_the_closest_pictures(db, catalogue):
     project, shop = catalogue
     ai = PictureAI(pick={"matches": [1, 3], "close": [4]}, compare={"same": 2, "similar": [1]})
-    result, context = find(db, project, shop, {"use_customer_photo": True}, ai, photo="data:image/jpeg;base64,mine")
+    arguments = {"use_customer_photo": True, "looks": "waves", "colour": "teal"}
+    result, context = find(db, project, shop, arguments, ai, photo="data:image/jpeg;base64,mine")
     assert titles(result) == ["Green Board", "Teal One", "Red Board"]
     assert [p["match"] for p in result.data["products"]] == [SAME, SIMILAR, SIMILAR]
     pick, compare = ai.calls[0][0][1], ai.calls[1][0][1]
-    assert pick.image == "data:image/jpeg;base64,mine"
+    assert pick.image == "data:image/jpeg;base64,mine" and "waves" not in pick.content.split("\n")[0]
     assert compare.image == "data:image/jpeg;base64,mine" and compare.more_images == tuple(fake_fetch(url(n)) for n in ("t", "g", "r"))
     assert len(context.ai_usage) == 2 and "never promise it is identical" in result.data["note"]
 

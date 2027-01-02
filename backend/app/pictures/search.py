@@ -211,7 +211,9 @@ def search(context, args) -> dict[str, Any]:
     elif photo or args.looks:
         query_text = " ".join(filter(None, (args.looks, context.customer_photo_text if photo else "", args.colour)))
         pictures = _load(context, query_text)
-        found = _pick(context, pictures, args.looks, args.colour, photo) if pictures else []
+        # A photo says it all: words and colours the chat AI added from it only narrow the choice by mistake.
+        looks, colour = (None, None) if photo else (args.looks, args.colour)
+        found = _pick(context, pictures, looks, colour, photo) if pictures else []
         if photo and found:
             found = _compare(context, photo, found)
     else:
